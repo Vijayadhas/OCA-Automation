@@ -95,6 +95,17 @@ jobs:
           "STAGE=$stage" >> $env:GITHUB_ENV
           "ZIP=$zip" >> $env:GITHUB_ENV
 
+      - name: Check-System.cmd runs; started from inside a zip, it stops with a clear message
+        shell: cmd
+        run: |
+          echo.| call "%STAGE%\Check-System.cmd"
+          if errorlevel 1 (echo Check-System.cmd failed from the extracted folder & exit /b 1)
+          set "ZIPCOPY=%TEMP%\Temp1_OCA.zip.a1\OCA-Automation"
+          xcopy /E /I /Q "%STAGE%" "%ZIPCOPY%" >nul
+          echo.| call "%ZIPCOPY%\Setup.cmd" > "%TEMP%\zipguard.txt"
+          type "%TEMP%\zipguard.txt"
+          findstr /C:"started from inside a zip file" "%TEMP%\zipguard.txt" >nul || (echo The inside-a-zip guard did not trigger & exit /b 1)
+
       - name: Run the system check and install (Windows PowerShell 5.1)
         shell: powershell
         run: |

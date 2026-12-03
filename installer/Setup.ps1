@@ -78,8 +78,20 @@ function Find-Browser {
 
 function Test-WebAddress {
     param([string]$Url)
+    # A plain request that does not follow redirects: the OCA login page redirects to HPE sign-in, and any
+    # answer (a redirect, 401, 403 ...) means the site is reachable. Invoke-WebRequest -MaximumRedirection 0
+    # failed on such a redirect in Windows PowerShell 5.1 with "Operation is not valid due to the current
+    # state of the object" (2026-12-03), and a reachable site showed as a warning.
+    $response = $null
     try {
-        $response = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 20 -MaximumRedirection 0 -ErrorAction Stop
+        $request = [System.Net.HttpWebRequest]::Create($Url)
+        $request.Method = 'GET'
+        $request.AllowAutoRedirect = $false
+        $request.Timeout = 20000
+        $request.ReadWriteTimeout = 20000
+        $request.UseDefaultCredentials = $true
+        if ($request.Proxy) { $request.Proxy.Credentials = [System.Net.CredentialCache]::DefaultNetworkCredentials }
+        $response = $request.GetResponse()
         return @{ Reached = $true; Detail = ('HTTP {0}' -f [int]$response.StatusCode) }
     } catch [System.Net.WebException] {
         $webError = $_.Exception
@@ -90,9 +102,14 @@ function Test-WebAddress {
         }
         return @{ Reached = $false; Detail = $webError.Message }
     } catch {
-        # PowerShell reports a redirect it was told not to follow as an error; the site answered.
-        if ($_.Exception.Message -match 'redirect') { return @{ Reached = $true; Detail = 'HTTP redirect' } }
-        return @{ Reached = $false; Detail = $_.Exception.Message }
+        $inner = $_.Exception
+        while ($inner.InnerException) { $inner = $inner.InnerException }
+        if ($inner -is [System.Net.WebException] -and $null -ne $inner.Response) {
+            return @{ Reached = $true; Detail = ('HTTP {0}' -f [int]$inner.Response.StatusCode) }
+        }
+        return @{ Reached = $false; Detail = $inner.Message }
+    } finally {
+        if ($response) { $response.Close() }
     }
 }
 
@@ -150,7 +167,7 @@ function Invoke-SystemCheck {
         $missing = @($required | Where-Object { -not (Test-Path -LiteralPath (Join-Path $PackageApp $_)) })
         if ($missing.Count) {
             $fix = 'Right-click the downloaded zip, choose "Extract All", and run Setup.cmd from the extracted folder. Do not run it from inside the zip.'
-            if ($PackageRoot -match '\\AppData\\Local\\Temp\\') { $fix = 'Setup.cmd was started from inside the zip. ' + $fix }
+            if ($PackageRoot -match '\\AppData\\Local\\Temp\\') { $fix = 'Setup.cmd was started from inside the zip. ' + $fix + ' If the zip you received holds another zip, extract that one too.' }
             Add-Result 'Package files' 'FAIL' ('missing: {0}' -f ($missing -join ', ')) $fix
         } else {
             Add-Result 'Package files' 'PASS' ('complete ({0})' -f $PackageApp)
