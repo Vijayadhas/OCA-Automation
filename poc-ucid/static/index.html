@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UCID Configurator</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%273%27 fill=%27%2301a982%27/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #f4f6f5; --panel: #ffffff; --ink: #1d2521; --muted: #5f6b66; --line: #dfe5e2;
+    --brand: #01a982; --brand-ink: #ffffff; --brand-soft: #e3f5ef; --warn: #b45309; --warn-soft: #fef3c7;
+    --bad: #b91c1c; --bad-soft: #fee2e2; --user: #1d2521; --user-ink: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  header .tag { font-size: 12px; color: var(--muted); }
+  .pill { margin-left: auto; font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--brand-soft); color: #065f46; }
+  .pill.off { background: #eef0ef; color: var(--muted); }
+  main { display: grid; grid-template-columns: minmax(340px, 1fr) minmax(380px, 1.15fr); gap: 16px; padding: 16px 20px; height: calc(100vh - 57px); }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; min-height: 0; }
+  #messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 88%; padding: 9px 12px; border-radius: 10px; white-space: pre-wrap; word-wrap: break-word; }
+  .msg.bot { background: #f1f4f3; align-self: flex-start; border-top-left-radius: 3px; }
+  .msg.user { background: var(--user); color: var(--user-ink); align-self: flex-end; border-top-right-radius: 3px; }
+  .msg.ucid { background: var(--brand-soft); border: 1px solid #9fdcc8; }
+  .msg .meta { display: block; margin-top: 4px; font-size: 11px; color: var(--muted); }
+  .msg.warn { background: var(--warn-soft); color: var(--warn); font-size: 12px; }
+  .msg a { color: #047857; font-weight: 600; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 10px; }
+  .chip { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer; color: var(--muted); }
+  .chip:hover { border-color: var(--brand); color: var(--ink); }
+  form#composer { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--line); }
+  #input { flex: 1; resize: none; border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; font: inherit; height: 42px; }
+  #input:focus { outline: 2px solid var(--brand-soft); border-color: var(--brand); }
+  button { font: inherit; border: 0; border-radius: 8px; padding: 0 16px; background: var(--brand); color: var(--brand-ink); cursor: pointer; font-weight: 600; }
+  button.secondary { background: #eef0ef; color: var(--ink); }
+  button:disabled { opacity: .5; cursor: default; }
+  .tabs { display: flex; border-bottom: 1px solid var(--line); padding: 0 8px; }
+  .tabs button { background: none; color: var(--muted); border-radius: 0; padding: 12px 12px; border-bottom: 2px solid transparent; font-weight: 500; }
+  .tabs button.active { color: var(--ink); border-bottom-color: var(--brand); }
+  .tab { display: none; padding: 16px; overflow-y: auto; flex: 1; }
+  .tab.active { display: block; }
+  h2 { font-size: 15px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; background: #fafbfa; }
+  td.num, th.num { text-align: right; }
+  .cat { font-size: 11px; color: var(--muted); }
+  .box { border-radius: 8px; padding: 10px 12px; margin: 10px 0; font-size: 13px; }
+  .box.notes { background: var(--warn-soft); color: #78350f; }
+  .box.issues { background: var(--bad-soft); color: var(--bad); }
+  .box ul { margin: 4px 0 0; padding-left: 18px; }
+  .empty { color: var(--muted); padding: 24px 0; text-align: center; }
+  .row { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .row input[type=search] { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; }
+  .row button, .actions button, .actions a.btn { height: 36px; }
+  a.btn { display: inline-flex; align-items: center; text-decoration: none; background: #eef0ef; color: var(--ink); border-radius: 8px; padding: 0 14px; font-weight: 600; }
+  .actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  .ucid-tag { font-family: Consolas, monospace; font-weight: 600; white-space: nowrap; }
+  .status-Failed { color: var(--bad); font-weight: 600; }
+  .status-Created, .status-New { color: #047857; font-weight: 600; }
+  .drop { display: block; margin-top: 4px; border: 2px dashed var(--line); border-radius: 10px; padding: 22px; text-align: center; color: var(--muted); cursor: pointer; }
+  .drop.over { border-color: var(--brand); background: var(--brand-soft); }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; height: auto; } .panel { min-height: 70vh; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>UCID Configurator</h1><span class="tag">POC · chat or Excel</span>
+  <span id="ai-pill" class="pill off">Checking…</span>
+</header>
+<main>
+  <section class="panel">
+    <div id="messages"></div>
+    <div class="chips" id="chips"></div>
+    <form id="composer">
+      <textarea id="input" placeholder="Describe what you need, e.g. DL385 Gen11, 2 CPUs, 128 GB, 4 SSD" autofocus></textarea>
+      <button id="send" type="submit">Send</button>
+    </form>
+  </section>
+  <section class="panel">
+    <div class="tabs">
+      <button data-tab="config" class="active">Configuration</button>
+      <button data-tab="saved">Saved UCIDs</button>
+      <button data-tab="import">Excel import</button>
+    </div>
+    <div class="tab active" id="tab-config"><div class="empty">The configuration appears here as you chat.</div></div>
+    <div class="tab" id="tab-saved">
+      <div class="row"><input type="search" id="search" placeholder="Search UCID, model, job ID…"><button class="secondary" id="refresh" type="button">Refresh</button></div>
+      <div id="saved-list"></div>
+    </div>
+    <div class="tab" id="tab-import">
+      <h2>Create many UCIDs from Excel</h2>
+      <p class="sub">One row per configuration. Rules are checked the same way as in the chat. Fill "Existing UCID" to save a new version of a saved one.</p>
+      <div class="actions" style="margin:0 0 12px"><a class="btn" href="/api/template.xlsx">Download template</a></div>
+      <label class="drop" id="drop">Drop an .xlsx file here, or click to choose<input type="file" id="file" accept=".xlsx" hidden></label>
+      <div id="import-result"></div>
+    </div>
+  </section>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let sessionId = null;
+let busy = false;
+
+function addMessage(text, who, extra = {}) {
+  const div = document.createElement("div");
+  div.className = `msg ${who}${extra.cls ? " " + extra.cls : ""}`;
+  div.innerHTML = esc(text) + (extra.html || "") + (extra.meta ? `<span class="meta">${esc(extra.meta)}</span>` : "");
+  $("#messages").appendChild(div);
+  $("#messages").scrollTop = $("#messages").scrollHeight;
+  return div;
+}
+
+function setChips(list) {
+  $("#chips").innerHTML = list.map((t) => `<button type="button" class="chip">${esc(t)}</button>`).join("");
+  $("#chips").querySelectorAll(".chip").forEach((b) => (b.onclick = () => send(b.textContent)));
+}
+
+function renderConfig(config, ucid) {
+  const box = $("#tab-config");
+  if (!config || !config.model) {
+    box.innerHTML = `<div class="empty">The configuration appears here as you chat.</div>`;
+    return;
+  }
+  const qty = config.quantity || 1;
+  const rows = config.lines.map((l) => `<tr><td><span class="ucid-tag">${esc(l.part)}</span><div class="cat">${esc(l.category)}</div></td><td>${esc(l.description)}</td><td class="num">${l.qty}</td><td class="num">${l.qty * qty}</td></tr>`).join("");
+  box.innerHTML = `
+    <h2>${esc(config.model.name)}</h2>
+    <p class="sub">${esc(config.model.family)} · ${qty} unit${qty > 1 ? "s" : ""}${ucid ? ` · UCID <span class="ucid-tag">${esc(ucid)}</span>` : config.ready ? " · ready to save" : ""}</p>
+    ${config.issues.length ? `<div class="box issues"><b>Can't be saved yet</b><ul>${config.issues.map((i) => `<li>${esc(i)}</li>`).join("")}</ul></div>` : ""}
+    ${config.missing.length ? `<div class="box notes"><b>Still needed:</b> ${config.missing.map((m) => esc(m.replace("_gb", "").replace("_", " "))).join(", ")}</div>` : ""}
+    ${config.notes.length ? `<div class="box notes"><b>Rule checks and defaults</b><ul>${config.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></div>` : ""}
+    <table><thead><tr><th>Part</th><th>Description</th><th class="num">Per unit</th><th class="num">Total</th></tr></thead><tbody>${rows}</tbody></table>
+    ${ucid ? `<div class="actions"><a class="btn" href="/api/ucids/${encodeURIComponent(ucid)}.xlsx">Download Excel</a></div>` : ""}`;
+}
+
+async function send(text) {
+  text = (text ?? $("#input").value).trim();
+  if (!text || busy) return;
+  busy = true; $("#send").disabled = true;
+  $("#input").value = "";
+  addMessage(text, "user");
+  const thinking = addMessage("…", "bot");
+  try {
+    const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: sessionId, message: text }) });
+    const data = await res.json();
+    thinking.remove();
+    if (!res.ok) { addMessage(data.error || "Something went wrong.", "bot", { cls: "warn" }); return; }
+    sessionId = data.session_id;
+    if (data.warning) addMessage(data.warning, "bot", { cls: "warn" });
+    const saved = data.ucid && /^Saved/.test(data.reply);
+    addMessage(data.reply, "bot", {
+      cls: saved ? "ucid" : "",
+      html: data.ucid ? `<br><a href="/api/ucids/${encodeURIComponent(data.ucid)}.xlsx">Download ${esc(data.ucid)} as Excel</a>` : "",
+      meta: data.understood_by === "ai" ? "read by AI" : "read offline",
+    });
+    renderConfig(data.config, data.ucid);
+    setChips(data.confirming ? ["Yes, save it", "Change memory to 256 GB", "Start over"] : saved ? ["Change memory to 256 GB", "Start over"] : ["Help"]);
+    if (saved) loadSaved();
+  } catch (e) {
+    thinking.remove();
+    addMessage("The app is not reachable. Is it still running? " + e, "bot", { cls: "warn" });
+  } finally {
+    busy = false; $("#send").disabled = false; $("#input").focus();
+  }
+}
+
+async function loadSaved() {
+  const q = $("#search").value.trim();
+  const res = await fetch("/api/ucids?q=" + encodeURIComponent(q));
+  const data = await res.json();
+  const list = data.ucids || [];
+  $("#saved-list").innerHTML = list.length ? `<table><thead><tr><th>UCID</th><th>Configuration</th><th>From</th><th></th></tr></thead><tbody>${list.map((u) => `
+    <tr><td><span class="ucid-tag">${esc(u.ucid)}</span><div class="cat">${esc(u.created_at.replace("T", " ").replace("+00:00", " UTC"))}</div></td>
+    <td>${esc(u.summary)}${u.job_id ? `<div class="cat">${esc(u.job_id)}</div>` : ""}</td><td>${esc(u.source)}</td>
+    <td style="white-space:nowrap"><button class="secondary open" data-ucid="${esc(u.ucid)}" style="height:30px;padding:0 10px">Open</button>
+    <a class="btn" style="height:30px;padding:0 10px" href="/api/ucids/${encodeURIComponent(u.ucid)}.xlsx">Excel</a></td></tr>`).join("")}</tbody></table>`
+    : `<div class="empty">${q ? "No match." : "No UCIDs saved yet."}</div>`;
+  document.querySelectorAll("button.open").forEach((b) => (b.onclick = () => { showTab("config"); send("open " + b.dataset.ucid); }));
+}
+
+async function upload(file) {
+  if (!file) return;
+  $("#import-result").innerHTML = `<p class="sub">Importing ${esc(file.name)}…</p>`;
+  const res = await fetch("/api/import", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+  const data = await res.json();
+  if (!res.ok) { $("#import-result").innerHTML = `<div class="box issues">${esc(data.error)}</div>`; return; }
+  $("#import-result").innerHTML = `
+    <p><b>${data.created}</b> UCID${data.created === 1 ? "" : "s"} created, <b>${data.failed}</b> failed.</p>
+    <div class="actions" style="margin:0 0 12px"><a class="btn" href="${data.download}">Download results Excel</a></div>
+    <table><thead><tr><th>Job</th><th>Status</th><th>UCID</th><th>Details</th></tr></thead><tbody>${data.results.map((r) => `
+      <tr><td>${esc(r.job_id)}</td><td class="status-${esc(r.status.split(" ")[0])}">${esc(r.status)}</td><td class="ucid-tag">${esc(r.ucid || "")}</td>
+      <td>${esc(r.summary)}${r.problems.length ? `<div class="box issues">${r.problems.map(esc).join("<br>")}</div>` : ""}${r.notes.length ? `<div class="cat">${r.notes.map(esc).join("<br>")}</div>` : ""}</td></tr>`).join("")}</tbody></table>`;
+  loadSaved();
+}
+
+function showTab(name) {
+  document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.id === "tab-" + name));
+  if (name === "saved") loadSaved();
+}
+
+document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
+$("#composer").onsubmit = (e) => { e.preventDefault(); send(); };
+$("#input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+$("#search").addEventListener("input", () => loadSaved());
+$("#refresh").onclick = loadSaved;
+$("#file").onchange = (e) => upload(e.target.files[0]);
+const drop = $("#drop");
+drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); upload(e.dataTransfer.files[0]); });
+
+fetch("/api/status").then((r) => r.json()).then((s) => {
+  const pill = $("#ai-pill");
+  pill.textContent = s.ai.enabled ? "AI: " + s.ai.description : "Offline mode (no AI)";
+  pill.classList.toggle("off", !s.ai.enabled);
+  addMessage(`Hi! Tell me what you need and I'll build the configuration and its UCID.\nModels: ${s.models.map((m) => m.name).join(", ")}.`, "bot");
+  setChips([`${s.models[0].name.replace(/^ProLiant /, "")}, 2 processors, 128 GB, 4 x 1.92 TB SSD, Lite 5 years`, "Help"]);
+});
+</script>
+</body>
+</html>

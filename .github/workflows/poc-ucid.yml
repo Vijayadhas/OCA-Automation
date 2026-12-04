@@ -1,0 +1,36 @@
+# Tests the UCID Configurator POC (poc-ucid/) on Windows and Linux with the oldest and newest Python.
+name: UCID POC tests
+
+on:
+  push:
+    branches: ['poc/**']
+    paths: ['poc-ucid/**', '.github/workflows/poc-ucid.yml']
+  workflow_dispatch:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.10', '3.13']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: poc-ucid
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+      - name: App starts and answers
+        shell: bash
+        run: |
+          POC_PORT=8090 POC_OPEN_BROWSER=0 POC_DATA_DIR="$RUNNER_TEMP/poc" python -m app > "$RUNNER_TEMP/app.log" 2>&1 &
+          for i in $(seq 1 20); do curl -sf http://127.0.0.1:8090/api/status && break; sleep 1; done
+          curl -sf -X POST -H 'Content-Type: application/json' -d '{"message":"dl385 2 cpu 128 GB"}' http://127.0.0.1:8090/api/chat | tee reply.json
+          grep -q '"ready": true' reply.json
+          cat "$RUNNER_TEMP/app.log"

@@ -1,0 +1,128 @@
+import unittest
+
+from helpers import CATALOG, FakeAI, settings, temp_store
+
+from app.ai import AIClient, extract_json
+from app.chat import ChatService
+
+
+class OfflineChatTest(unittest.TestCase):
+    def setUp(self):
+        self.store = temp_store()
+        self.chat = ChatService(CATALOG, self.store, None)
+        self.sid = None
+
+    def say(self, text):
+        reply = self.chat.handle(self.sid, text)
+        self.sid = reply["session_id"]
+        return reply
+
+    def test_asks_for_missing_details_then_saves(self):
+        self.assertIn("Which model", self.say("hi")["reply"])
+        self.assertIn("How many processors", self.say("DL385 Gen11")["reply"])
+        self.assertIn("How much memory", self.say("2")["reply"])
+        reply = self.say("128")
+        self.assertTrue(reply["confirming"])
+        self.assertIn("Shall I save it", reply["reply"])
+        self.assertTrue(reply["config"]["ready"])
+        saved = self.say("yes")
+        self.assertRegex(saved["ucid"], r"^\d{10}-01$")
+        self.assertIn("Saved. UCID", saved["reply"])
+        self.assertEqual(saved["understood_by"], "offline")
+        stored = self.store.get(saved["ucid"])
+        self.assertEqual(stored["config"]["spec"]["memory_gb"], 128)
+
+    def test_change_after_saving_creates_next_version(self):
+        first = None
+        self.say("dl380 2 cpu 64 GB")
+        first = self.say("yes")["ucid"]
+        reply = self.say("change memory to 256 GB")
+        self.assertIn(f"new version of {first}", reply["reply"])
+        second = self.say("yes")["ucid"]
+        self.assertEqual(second, first[:-3] + "-02")
+        self.assertEqual(self.store.get(second)["config"]["spec"]["memory_gb"], 256)
+
+    def test_open_saved_ucid_in_new_session(self):
+        self.say("dl385 1 cpu 32 GB")
+        ucid = self.say("yes")["ucid"]
+        self.sid = None
+        opened = self.say(f"open {ucid}")
+        self.assertIn(f"Opened {ucid}", opened["reply"])
+        self.assertEqual(opened["editing"], ucid)
+        self.say("4 SSD")
+        self.assertEqual(self.say("yes")["ucid"], ucid[:-3] + "-02")
+        self.assertIn("couldn't find", self.say("open 0000000001-01")["reply"])
+
+    def test_issues_block_saving(self):
+        reply = self.say("dl385 1 cpu 4096 GB")
+        self.assertIn("can't be saved", reply["reply"])
+        self.assertFalse(reply["confirming"])
+        self.assertIsNone(self.say("yes")["ucid"])
+
+    def test_reset_and_help(self):
+        self.say("dl385 1 cpu")
+        self.assertIn("new configuration", self.say("start over")["reply"])
+        self.assertIn("Which model", self.say("hello")["reply"])
+        self.assertIn("Describe what you need", self.say("help")["reply"])
+
+
+class AIChatTest(unittest.TestCase):
+    def test_ai_reads_the_message_and_offline_fills_gaps(self):
+        fake = FakeAI([
+            {"intent": "configure", "model": "ProLiant DL380 Gen11", "processors": 2, "memory_gb": 192, "drive_type": None},
+            {"intent": "confirm"},
+        ])
+        try:
+            s = settings(AI_BASE_URL=fake.url, AI_MODEL="test-model", AI_API_KEY="k123")
+            chat = ChatService(CATALOG, temp_store(), AIClient(s, CATALOG))
+            reply = chat.handle(None, "a dl380 with two sockets, 192 gigs and 2 SSD please")
+            self.assertEqual(reply["understood_by"], "ai")
+            spec = reply["config"]["spec"]
+            self.assertEqual(spec["processors"], 2)
+            self.assertEqual(spec["memory_gb"], 192)
+            self.assertEqual(spec["drive_count"], 2)      # from the offline reading
+            saved = chat.handle(reply["session_id"], "sure, go")
+            self.assertRegex(saved["ucid"], r"-01$")
+            request = fake.requests[0]
+            self.assertEqual(request["path"], "/v1/chat/completions")
+            self.assertEqual(request["auth"], "Bearer k123")
+            self.assertEqual(request["body"]["model"], "test-model")
+            self.assertEqual(request["body"]["response_format"], {"type": "json_object"})
+            self.assertIn("ProLiant DL380 Gen11", request["body"]["messages"][0]["content"])
+        finally:
+            fake.close()
+
+    def test_retries_without_json_mode_and_reads_thinking_models(self):
+        fake = FakeAI([400, '<think>user wants dl385</think>```json\n{"intent":"configure","model":"ProLiant DL385 Gen11"}\n```'])
+        try:
+            s = settings(AI_BASE_URL=fake.url, AI_MODEL="qwen3:4b")
+            client = AIClient(s, CATALOG)
+            found = client.extract("dl385", {}, None)
+            self.assertEqual(found["model"], "ProLiant DL385 Gen11")
+            self.assertNotIn("response_format", fake.requests[1]["body"])
+            self.assertIsNone(fake.requests[0]["auth"])
+        finally:
+            fake.close()
+
+    def test_falls_back_to_offline_when_ai_is_down(self):
+        s = settings(AI_BASE_URL="http://127.0.0.1:9/v1", AI_MODEL="x", AI_TIMEOUT="2")
+        self.assertTrue(s.ai_enabled)
+        chat = ChatService(CATALOG, temp_store(), AIClient(s, CATALOG))
+        reply = chat.handle(None, "dl385 2 cpu 64 GB")
+        self.assertEqual(reply["understood_by"], "offline (AI error)")
+        self.assertIn("could not be reached", reply["warning"])
+        self.assertTrue(reply["config"]["ready"])
+
+    def test_when_the_ai_is_used(self):
+        self.assertFalse(settings(AI_BASE_URL="https://api.groq.com/openai/v1", AI_MODEL="m", AI_API_KEY="k", AI_MODE="off").ai_enabled)
+        self.assertFalse(settings(AI_BASE_URL="https://api.groq.com/openai/v1", AI_MODEL="m").ai_enabled)   # no key yet
+        self.assertTrue(settings(AI_BASE_URL="https://api.groq.com/openai/v1", AI_MODEL="m", AI_API_KEY="k").ai_enabled)
+        self.assertTrue(settings(AI_BASE_URL="http://localhost:11434/v1", AI_MODEL="qwen3:4b").ai_enabled)  # local, no key
+        self.assertFalse(settings(AI_BASE_URL="http://localhost:11434/v1", AI_MODEL="").ai_enabled)
+
+    def test_extract_json(self):
+        self.assertEqual(extract_json('ok {"a": "}", "b": {"c": 1}} trailing'), {"a": "}", "b": {"c": 1}})
+
+
+if __name__ == "__main__":
+    unittest.main()

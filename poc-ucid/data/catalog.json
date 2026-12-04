@@ -1,0 +1,137 @@
+{
+  "_note": "SAMPLE catalog for the POC demo. Part numbers starting with S- are placeholders. Replace this file with the real product list; the code reads every rule from here and has no model hardcoded.",
+  "models": [
+    {
+      "id": "dl385-gen11",
+      "name": "ProLiant DL385 Gen11",
+      "family": "Rack server",
+      "aliases": ["dl385 gen11", "dl385g11", "dl385", "dl 385"],
+      "base": { "part": "S-DL385G11-CTO", "description": "ProLiant DL385 Gen11 configure-to-order server" },
+      "processors": {
+        "min": 1,
+        "max": 2,
+        "options": [
+          { "part": "S-CPU-9124", "description": "AMD EPYC 9124 (3.0 GHz, 16-core, 200W)", "match": ["9124", "16-core", "16 core"], "default": true },
+          { "part": "S-CPU-9354", "description": "AMD EPYC 9354 (3.25 GHz, 32-core, 280W)", "match": ["9354", "32-core", "32 core"],
+            "requires": [{ "part": "S-FAN-HP", "description": "High-performance fan kit", "qty": 1, "reason": "processors above 250W need the high-performance fan kit" }] },
+          { "part": "S-CPU-9554", "description": "AMD EPYC 9554 (3.1 GHz, 64-core, 360W)", "match": ["9554", "64-core", "64 core"],
+            "requires": [{ "part": "S-FAN-HP", "description": "High-performance fan kit", "qty": 1, "reason": "processors above 250W need the high-performance fan kit" }] }
+        ]
+      },
+      "memory": {
+        "slots_per_cpu": 12,
+        "dimms": [
+          { "part": "S-MEM-16G", "description": "16 GB DDR5-4800 RDIMM", "gb": 16 },
+          { "part": "S-MEM-32G", "description": "32 GB DDR5-4800 RDIMM", "gb": 32 },
+          { "part": "S-MEM-64G", "description": "64 GB DDR5-4800 RDIMM", "gb": 64 }
+        ]
+      },
+      "drives": {
+        "bays": 8,
+        "controller": { "part": "S-CTRL-MR408", "description": "MR408i-o storage controller" },
+        "options": [
+          { "part": "S-SSD-960", "description": "960 GB SATA SSD (SFF)", "type": "SSD", "tb": 0.96 },
+          { "part": "S-SSD-1T9", "description": "1.92 TB SATA SSD (SFF)", "type": "SSD", "tb": 1.92 },
+          { "part": "S-SSD-3T8", "description": "3.84 TB SATA SSD (SFF)", "type": "SSD", "tb": 3.84 },
+          { "part": "S-HDD-1T2", "description": "1.2 TB SAS 10K HDD (SFF)", "type": "HDD", "tb": 1.2 },
+          { "part": "S-HDD-2T4", "description": "2.4 TB SAS 10K HDD (SFF)", "type": "HDD", "tb": 2.4 }
+        ]
+      },
+      "required": [
+        { "part": "S-PSU-1000", "description": "1000W Flex Slot power supply", "qty": 2 },
+        { "part": "S-RAIL-EZ", "description": "Easy install rail kit", "qty": 1 }
+      ],
+      "services": [
+        { "level": "Lite", "years": [1, 3, 5], "part_prefix": "S-SVC-LITE" },
+        { "level": "Essential", "years": [3, 5], "part_prefix": "S-SVC-ESS" },
+        { "level": "Critical", "years": [3, 5], "part_prefix": "S-SVC-CRIT" }
+      ],
+      "conflicts": []
+    },
+    {
+      "id": "dl380-gen11",
+      "name": "ProLiant DL380 Gen11",
+      "family": "Rack server",
+      "aliases": ["dl380 gen11", "dl380g11", "dl380", "dl 380"],
+      "base": { "part": "S-DL380G11-CTO", "description": "ProLiant DL380 Gen11 configure-to-order server" },
+      "processors": {
+        "min": 1,
+        "max": 2,
+        "options": [
+          { "part": "S-CPU-4410Y", "description": "Intel Xeon Silver 4410Y (2.0 GHz, 12-core, 150W)", "match": ["4410y", "silver", "12-core", "12 core"], "default": true },
+          { "part": "S-CPU-6430", "description": "Intel Xeon Gold 6430 (2.1 GHz, 32-core, 270W)", "match": ["6430", "gold", "32-core", "32 core"],
+            "requires": [{ "part": "S-FAN-HP3", "description": "High-performance fan kit", "qty": 1, "reason": "processors above 250W need the high-performance fan kit" }] }
+        ]
+      },
+      "memory": {
+        "slots_per_cpu": 16,
+        "dimms": [
+          { "part": "S-MEM5-16G", "description": "16 GB DDR5-4800 RDIMM", "gb": 16 },
+          { "part": "S-MEM5-32G", "description": "32 GB DDR5-4800 RDIMM", "gb": 32 },
+          { "part": "S-MEM5-64G", "description": "64 GB DDR5-4800 RDIMM", "gb": 64 }
+        ]
+      },
+      "drives": {
+        "bays": 8,
+        "controller": { "part": "S-CTRL-MR416", "description": "MR416i-o storage controller" },
+        "options": [
+          { "part": "S-SSD3-960", "description": "960 GB SATA SSD (SFF)", "type": "SSD", "tb": 0.96 },
+          { "part": "S-SSD3-1T9", "description": "1.92 TB SATA SSD (SFF)", "type": "SSD", "tb": 1.92 },
+          { "part": "S-HDD3-2T4", "description": "2.4 TB SAS 10K HDD (SFF)", "type": "HDD", "tb": 2.4 }
+        ]
+      },
+      "required": [
+        { "part": "S-PSU3-800", "description": "800W Flex Slot power supply", "qty": 2 },
+        { "part": "S-RAIL3-EZ", "description": "Easy install rail kit", "qty": 1 }
+      ],
+      "services": [
+        { "level": "Lite", "years": [1, 3, 5], "part_prefix": "S-SVC3-LITE" },
+        { "level": "Essential", "years": [3, 5], "part_prefix": "S-SVC3-ESS" }
+      ],
+      "conflicts": []
+    },
+    {
+      "id": "alletra-4120",
+      "name": "Alletra Storage Server 4120",
+      "family": "Storage",
+      "aliases": ["alletra 4120", "alletra4120", "4120", "alletra storage server 4120", "alletra"],
+      "base": { "part": "S-AL4120-CTO", "description": "Alletra Storage Server 4120 configure-to-order" },
+      "processors": {
+        "min": 1,
+        "max": 2,
+        "options": [
+          { "part": "S-CPU-5416S", "description": "Intel Xeon Gold 5416S (2.0 GHz, 16-core, 150W)", "match": ["5416s", "16-core", "16 core"], "default": true }
+        ]
+      },
+      "memory": {
+        "slots_per_cpu": 8,
+        "dimms": [
+          { "part": "S-MEMA-32G", "description": "32 GB DDR5-4800 RDIMM", "gb": 32 },
+          { "part": "S-MEMA-64G", "description": "64 GB DDR5-4800 RDIMM", "gb": 64 }
+        ]
+      },
+      "drives": {
+        "bays": 24,
+        "controller": { "part": "S-CTRL-MR416P", "description": "MR416i-p storage controller" },
+        "options": [
+          { "part": "S-HDDA-8T", "description": "8 TB SAS 7.2K HDD (LFF)", "type": "HDD", "tb": 8 },
+          { "part": "S-HDDA-16T", "description": "16 TB SAS 7.2K HDD (LFF)", "type": "HDD", "tb": 16 },
+          { "part": "S-SSDA-3T8", "description": "3.84 TB SAS SSD (LFF carrier)", "type": "SSD", "tb": 3.84 }
+        ]
+      },
+      "required": [
+        { "part": "S-PSUA-1600", "description": "1600W Flex Slot power supply", "qty": 2 },
+        { "part": "S-RAILA", "description": "Rail kit", "qty": 1 }
+      ],
+      "services": [
+        { "level": "Lite", "years": [3, 5], "part_prefix": "S-SVCA-LITE" },
+        { "level": "Essential", "years": [3, 5], "part_prefix": "S-SVCA-ESS" },
+        { "level": "Critical", "years": [3, 5], "part_prefix": "S-SVCA-CRIT" }
+      ],
+      "limits": [
+        { "part": "S-SSDA-3T8", "max": 12, "message": "At most 12 SSDs are supported on this model" }
+      ],
+      "conflicts": []
+    }
+  ]
+}
