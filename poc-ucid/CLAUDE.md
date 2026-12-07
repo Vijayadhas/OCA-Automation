@@ -22,4 +22,5 @@ run.cmd                                   # Windows: set up .venv and start
 ./run.sh                                  # macOS / Linux
 python -m unittest discover -s tests      # tests (no network needed)
 python -m app                             # start without the scripts
+python tools/build_catalog.py <dirs|zips> # rebuild data/catalog.json from captured OCA pages
 ```

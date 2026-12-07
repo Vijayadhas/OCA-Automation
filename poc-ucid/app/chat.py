@@ -8,15 +8,17 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import parser
+from . import bom, parser
 from .ai import AIClient, AIError
 from .catalog import Catalog
-from .configurator import SPEC_FIELDS, Configuration, build, describe
+from .configurator import SPEC_FIELDS, Configuration, build, clean_components, describe
 from .store import Store
 
 HELP_TEXT = (
     "Describe what you need in one message, for example:\n"
-    "\"DL385 Gen11, 2 processors, 128 GB memory, 4 x 1.92 TB SSD, Lite support 5 years\".\n"
+    "\"DL360 Gen12, 2 x 6530P, 256 GB memory, 4 x 1.92 TB SAS SSD, Entry support 5 years\".\n"
+    "You can also add any part of the model's menu by its number (\"add 2 x P26259-B21\", \"remove P26259-B21\"), "
+    "and say \"no end BOM\" if you only need the Start BOM.\n"
     "I will ask for anything missing, check the rules, and show you the parts. "
     "Say \"yes\" to save it and get a UCID.\n"
     "To change a saved one, type its UCID (for example \"open 1234567890-01\"), then the change. "
@@ -108,6 +110,15 @@ class ChatService:
         if intent == "confirm":
             return self._confirm(session)
 
+        if found.get("components"):
+            # Parts named by number add to (or, with quantity 0, remove from) the parts asked for so far.
+            merged = {c["part"]: c for c in clean_components(session.spec.get("components"))}
+            for comp in clean_components(found["components"]):
+                if comp["qty"] == 0:
+                    merged.pop(comp["part"], None)
+                else:
+                    merged[comp["part"]] = comp
+            found["components"] = list(merged.values())
         changed = [k for k in SPEC_FIELDS if found.get(k) is not None and found.get(k) != session.spec.get(k)]
         for key in changed:
             session.spec[key] = found[key]
@@ -156,28 +167,49 @@ class ChatService:
             return self._say(session, "There is nothing to save yet. What do you need?")
         # Keep the rule changes the user saw: values the rules changed are already in the spec, so
         # building again does not repeat those notes.
-        config.notes = list(dict.fromkeys(session.shown_notes + config.notes))
-        ucid = self.store.save(config.as_dict(), describe(config), source="chat", base=session.editing)
+        notes = list(dict.fromkeys(session.shown_notes + config.notes))
+        result = bom.save(self.store, self.catalog, config, source="chat", base=session.editing, notes=notes)
+        config.notes = notes
+        ucid = result["ucid"]
         saved_from = session.editing_ucid
         base = ucid.rsplit("-", 1)[0]
         session.editing, session.editing_ucid, session.confirming = base, ucid, False
         text = f"Saved. UCID: {ucid}"
         if saved_from:
             text += f" (new version of {saved_from})"
-        text += ".\nYou can download it as Excel, change it (just tell me what to change), or say \"start over\"."
-        return self._say(session, text, config, ucid=ucid)
+        text += "."
+        if result["end_ucid"]:
+            start, end = result["tiers"]["Start"], result["tiers"]["End"]
+            text += (
+                f"\nStart BOM UCID: {ucid}\nEnd BOM UCID: {result['end_ucid']} (associated)"
+                f"\nBilling tier: {start['Billing Tier']} - servers {start['Server']} -> {end['Server']}, "
+                f"used CPU cores {start['Used CPU Core']} -> {end['Used CPU Core']}, "
+                f"allocated memory {start['Allocated Memory']} -> {end['Allocated Memory']}."
+            )
+        text += "\nYou can download it as Excel, change it (just tell me what to change), or say \"start over\"."
+        reply = self._say(session, text, config, ucid=ucid)
+        reply.update(end_ucid=result["end_ucid"], tiers=result["tiers"])
+        return reply
 
     def _open(self, session: Session, ucid: str) -> dict[str, Any]:
         saved = self.store.get(ucid)
         if not saved:
             return self._say(session, f"I couldn't find UCID {ucid}.")
+        prefix = ""
+        bom_info = saved["config"].get("bom") or {}
+        if bom_info.get("role") == "End" and self.store.get(bom_info.get("start_ucid", "")):
+            # An End BOM follows its Start BOM: changes are made there and the End BOM is generated again.
+            prefix = f"{saved['ucid']} is the End BOM of {bom_info['start_ucid']}, so I opened that one.\n"
+            saved = self.store.get(bom_info["start_ucid"])
         self._reset(session)
         session.spec.update({k: v for k, v in saved["config"]["spec"].items() if k in SPEC_FIELDS})
         session.editing, session.editing_ucid = saved["base"], saved["ucid"]
         config = build(session.spec, self.catalog)
+        end = (saved["config"].get("bom") or {}).get("end_ucid")
         text = (
-            f"Opened {saved['ucid']}: {saved['summary']}.\n"
-            "Tell me what to change; saving creates the next version."
+            f"{prefix}Opened {saved['ucid']}: {saved['summary']}.\n"
+            + (f"Its End BOM is {end}; saving a change generates the next version of both.\n" if end else "")
+            + "Tell me what to change; saving creates the next version."
         )
         return self._say(session, text, config, ucid=saved["ucid"])
 
@@ -198,6 +230,7 @@ class ChatService:
             "reply": text,
             "config": config.as_dict() if config else None,
             "ucid": ucid,
+            "end_ucid": None,
             "editing": session.editing_ucid,
             "confirming": session.confirming,
         }

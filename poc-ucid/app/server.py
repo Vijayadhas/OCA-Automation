@@ -6,7 +6,8 @@
   GET  /api/ucids?q=          saved UCIDs (search)
   GET  /api/ucids/<ucid>      one saved UCID with its parts
   GET  /api/ucids/<ucid>.xlsx Excel download
-  GET  /api/template.xlsx     Excel import template
+  GET  /api/template.xlsx     Excel import template (the OCA automation's input workbook)
+  GET  /api/template-simple.xlsx  one-sheet template, a column per field
   POST /api/import            body = .xlsx file -> results; results Excel at /api/imports/<id>.xlsx
 """
 from __future__ import annotations
@@ -50,6 +51,7 @@ class App:
         return {
             "ai": {"enabled": self.ai.enabled, "description": self.ai.describe()},
             "ucid_style": self.settings.ucid_style,
+            "end_bom": {"default": bool(self.catalog.end_bom.get("default")), "growth_factor": self.catalog.end_bom.get("growth_factor")},
             "models": self.catalog.summary(),
         }
 
@@ -64,6 +66,7 @@ class App:
             "download": f"/api/imports/{import_id}.xlsx",
             "created": created,
             "failed": len(results) - created,
+            "counts": {s: sum(1 for r in results if r["status"] == s) for s in ("Failed", "Unsupported", "Skipped")},
             "results": [{k: v for k, v in r.items() if k != "lines"} for r in results],
         }
 
@@ -128,7 +131,9 @@ def make_handler(app: App):
             if path == "/api/status":
                 return self._json(app.status())
             if path == "/api/template.xlsx":
-                return self._file(excel_io.template(app.catalog), "ucid-import-template.xlsx")
+                return self._file(excel_io.template(app.catalog), "OCA-Input-Template.xlsx")
+            if path == "/api/template-simple.xlsx":
+                return self._file(excel_io.simple_template(app.catalog), "ucid-simple-template.xlsx")
             if path == "/api/ucids":
                 query = parse_qs(url.query).get("q", [""])[0]
                 return self._json({"ucids": app.store.list(query)})

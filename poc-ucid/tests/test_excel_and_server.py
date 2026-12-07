@@ -26,14 +26,17 @@ def workbook_bytes(rows, header=None):
 
 
 class ExcelTest(unittest.TestCase):
-    def test_template_imports_as_is(self):
+    def test_templates_import_as_is(self):
         store = temp_store()
-        rows = excel_io.read_rows(excel_io.template(CATALOG))
-        self.assertEqual(len(rows), 2)
+        rows = excel_io.read_rows(excel_io.template(CATALOG))       # the automation's layout, one row per model
+        self.assertEqual(len(rows), len(CATALOG.models))
         results = excel_io.import_rows(rows, CATALOG, store)
-        self.assertEqual([r["status"] for r in results], ["Created", "Created"])
+        self.assertEqual({r["status"] for r in results}, {"Created"})
         self.assertTrue(all(r["ucid"] for r in results))
         self.assertEqual(store.get(results[0]["ucid"])["job_id"], "JOB-001")
+        rows = excel_io.read_rows(excel_io.simple_template(CATALOG))
+        self.assertEqual(len(rows), 2)
+        self.assertEqual({r["status"] for r in excel_io.import_rows(rows, CATALOG, store)}, {"Created"})
 
     def test_failures_new_versions_and_header_aliases(self):
         store = temp_store()
@@ -48,7 +51,7 @@ class ExcelTest(unittest.TestCase):
         ], header))
         self.assertEqual(len(rows), 3)
         results = excel_io.import_rows(rows, CATALOG, store)
-        self.assertEqual(results[0]["status"], "Failed")
+        self.assertEqual(results[0]["status"], "Unsupported")
         self.assertIn("not in the product list", results[0]["problems"][0])
         self.assertEqual(results[1]["status"], "Failed")
         self.assertIn("Missing: processors", results[1]["problems"])
@@ -58,12 +61,17 @@ class ExcelTest(unittest.TestCase):
         self.assertEqual(store.get(results[2]["ucid"])["config"]["spec"]["quantity"], 3)
 
         wb = load_workbook(io.BytesIO(excel_io.results_workbook(results)))
-        self.assertEqual(wb.sheetnames, ["Results", "BOM"])
-        self.assertEqual(wb["Results"]["D2"].value, "Failed")
+        self.assertEqual(wb.sheetnames, ["Results", "Summary", "BOM Details", "BOM UCIDs", "BOM"])
+        header = [c.value for c in wb["Results"][1]]
+        self.assertEqual(header[:len(excel_io.RESULT_HEADERS)], excel_io.RESULT_HEADERS)   # the automation's columns
+        self.assertEqual(wb["Results"]["C2"].value, "Unsupported")
+        self.assertEqual(wb["Results"]["C3"].value, "Failed")
+        self.assertEqual(wb["Results"]["C4"].value, "Success")
+        self.assertEqual(wb["Results"]["D4"].value, results[2]["ucid"])
         bom = list(wb["BOM"].iter_rows(min_row=2, values_only=True))
         self.assertTrue(bom and all(r[1] == results[2]["ucid"] for r in bom))
         base_line = next(r for r in bom if r[2] == "S-DL385G11-CTO")
-        self.assertEqual(base_line[5:], (1, 3, 3))
+        self.assertEqual(base_line[5:8], (1, 3, 3))
 
     def test_bad_files(self):
         with self.assertRaises(ValueError):
@@ -123,9 +131,11 @@ class ServerTest(unittest.TestCase):
         status, kind, template = self.request("/api/template.xlsx")
         self.assertIn("spreadsheetml", kind)
         result = json.loads(self.request("/api/import", template, "application/octet-stream")[2])
-        self.assertEqual((result["created"], result["failed"]), (2, 0))
+        self.assertEqual((result["created"], result["failed"]), (3, 0))
         status, kind, body = self.request(result["download"])
-        self.assertEqual(load_workbook(io.BytesIO(body)).sheetnames, ["Results", "BOM"])
+        self.assertEqual(load_workbook(io.BytesIO(body)).sheetnames[0], "Results")
+        status, kind, simple = self.request("/api/template-simple.xlsx")
+        self.assertIn("spreadsheetml", kind)
         with self.assertRaises(urllib.error.HTTPError) as caught:
             self.request("/api/import", b"junk", "application/octet-stream")
         self.assertEqual(caught.exception.code, 400)

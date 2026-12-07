@@ -19,7 +19,11 @@ from app.store import Store  # noqa: E402
 
 warnings.simplefilter("ignore", ResourceWarning)
 
-CATALOG = Catalog.load(ROOT / "data" / "catalog.json")
+# The small sample catalog (3 models, placeholder S- parts) keeps rule tests short and stable;
+# REAL is the catalog built from captured OCA pages, which the app uses.
+SAMPLE_FILE = ROOT / "tests" / "fixtures" / "sample_catalog.json"
+CATALOG = Catalog.load(SAMPLE_FILE)
+REAL = Catalog.load(ROOT / "data" / "catalog.json")
 
 
 def temp_store(style: str = "oca") -> Store:
@@ -28,7 +32,8 @@ def temp_store(style: str = "oca") -> Store:
 
 def settings(**overrides: str):
     """Settings that ignore the developer's own .env file."""
-    base = {"AI_BASE_URL": "", "AI_MODEL": "", "AI_API_KEY": "", "POC_DATA_DIR": tempfile.mkdtemp(), "POC_OPEN_BROWSER": "0"}
+    base = {"AI_BASE_URL": "", "AI_MODEL": "", "AI_API_KEY": "", "POC_DATA_DIR": tempfile.mkdtemp(), "POC_OPEN_BROWSER": "0",
+            "POC_CATALOG": str(SAMPLE_FILE)}
     base.update(overrides)
     return load_settings(env_file=Path(tempfile.mkdtemp()) / "none.env", overrides=base)
 

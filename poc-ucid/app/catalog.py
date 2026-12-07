@@ -22,6 +22,8 @@ class Catalog:
     def __init__(self, data: dict[str, Any]):
         self.models: list[Model] = list(data.get("models", []))
         self._by_id = {m["id"]: m for m in self.models}
+        # Start BOM / End BOM settings (growth factor, ...); empty when the catalog has none.
+        self.end_bom: dict[str, Any] = dict(data.get("end_bom") or {})
 
     @classmethod
     def load(cls, path: Path) -> "Catalog":
@@ -34,7 +36,8 @@ class Catalog:
         return [m["name"] for m in self.models]
 
     def _keys(self, model: Model) -> list[str]:
-        return [normalise(k) for k in [model["name"], model["id"], *model.get("aliases", [])] if k]
+        names = [model["name"], model["id"], model.get("part"), model.get("base", {}).get("part"), *model.get("aliases", [])]
+        return list(dict.fromkeys(normalise(k) for k in names if k))
 
     def find(self, text: str | None) -> Model | None:
         """The model a name refers to: exact name, id or alias first, then the longest alias found in the text."""
@@ -66,9 +69,11 @@ class Catalog:
         """A short description of every model, used for the AI prompt and the UI."""
         out = []
         for m in self.models:
+            drive_options = m.get("drives", {}).get("options", [])
             out.append({
                 "id": m["id"],
                 "name": m["name"],
+                "part": m.get("part", m["base"]["part"]),
                 "family": m.get("family", ""),
                 "processors": {
                     "min": m["processors"]["min"],
@@ -76,7 +81,8 @@ class Catalog:
                     "options": [o["description"] for o in m["processors"]["options"]],
                 },
                 "memory_dimm_gb": [d["gb"] for d in m["memory"]["dimms"]],
-                "drive_types": sorted({o["type"] for o in m.get("drives", {}).get("options", [])}),
+                "drive_types": sorted({o["type"] for o in drive_options}),
+                "drive_interfaces": sorted({o["interface"] for o in drive_options if o.get("interface")}),
                 "drive_bays": m.get("drives", {}).get("bays", 0),
                 "services": [{"level": s["level"], "years": s["years"]} for s in m.get("services", [])],
             })

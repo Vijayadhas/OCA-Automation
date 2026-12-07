@@ -9,7 +9,11 @@ import re
 from typing import Any
 
 from .catalog import Catalog
+from .configurator import part_numbers
 from .store import parse_ucid
+
+# An OCA part number: "P26259-B21", "804398-B21", "R8M41A", "AF593A".
+PART = re.compile(r"(?<![\w-])([a-z0-9]{5,7}(?:-[a-z0-9]{3})?)(?![\w-])")
 
 WORD_NUMBERS = {
     "one": 1, "single": 1, "two": 2, "dual": 2, "three": 3, "four": 4, "five": 5, "six": 6,
@@ -61,6 +65,40 @@ def parse(text: str, catalog: Catalog, awaiting: str | None = None, current_mode
     else:
         model = catalog.find(current_model)
 
+    # Parts by number: "add 2 x P26259-B21", "P78145-B21 x 2", "remove P26259-B21"
+    known = part_numbers(model)
+    base_part = str((model or {}).get("part") or "").upper()
+    components = []
+    for match in PART.finditer(low):
+        part = match.group(1).upper()
+        if part not in known or part == base_part:
+            continue
+        before, after = low[:match.start()], low[match.end():]
+        qty = None
+        count_before = re.search(r"(?<![\w.])(\d+)\s*(?:x\s*)?$", before)
+        count_after = re.match(r"\s*(?:x|\*|qty|quantity)\s*(\d+)\b", after)
+        if count_before:
+            qty = int(count_before.group(1))
+        elif count_after:
+            qty = int(count_after.group(1))
+        if re.search(r"\b(remove|delete|drop|without|no)\s+(?:the\s+)?(?:part\s+)?$", before[-25:]):
+            qty = 0
+        components.append({"part": part, "qty": qty})
+        low = low[:match.start()] + " " * len(match.group(0)) + low[match.end():]
+    if components:
+        found["components"] = components
+
+    # End BOM: "no end bom", "without End BOM", "with end bom"
+    if re.search(r"\b(no|without|skip|don'?t generate)\s+(?:an?\s+|the\s+)?end\s*bom\b", low):
+        found["end_bom"] = False
+    elif re.search(r"\b(with|generate|add|need)\s+(?:an?\s+|the\s+)?end\s*bom\b", low):
+        found["end_bom"] = True
+
+    # Drive interface: NVMe, SAS, SATA
+    interface = re.search(r"\b(nvme|sata|sas)\b(?!\s*(?:controller|cable))", low)
+    if interface:
+        found["drive_interface"] = {"nvme": "NVMe", "sas": "SAS", "sata": "SATA"}[interface.group(1)]
+
     # Drives: "4 x 1.92TB SSD", "4 SSD", "6 drives of 2.4 TB HDD", "2.4tb hdd x 4"
     without_drives = low
     patterns = (
@@ -90,6 +128,12 @@ def parse(text: str, catalog: Catalog, awaiting: str | None = None, current_mode
         without_drives = without_drives.replace(match.group(0), " ", 1)
         if "drive_type" in found:
             break
+    if found.get("drive_type") and "drive_tb" not in found:
+        # Size given apart from the count: "6 hdd 8tb", "4 ssd of 3.84 TB" (TB only, so memory in GB is not taken)
+        size = re.search(r"(?:of\s+)?(\d+(?:\.\d+)?)\s*tb\b(?!\s*(?:of\s+)?(?:ram|memory|mem|ddr))", without_drives)
+        if size:
+            found["drive_tb"] = float(size.group(1))
+            without_drives = without_drives.replace(size.group(0), " ", 1)
 
     # Processors: "2 processors", "2 x 9354", "dual cpu", "single processor"
     cpu = re.search(NUMB + r"\s*(?:x\s*)?(?:processors?|cpus?|sockets?|procs?)\b", without_drives)

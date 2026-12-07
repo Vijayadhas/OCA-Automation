@@ -4,7 +4,7 @@ name: UCID POC tests
 on:
   push:
     branches: ['poc/**']
-    paths: ['poc-ucid/**', '.github/workflows/poc-ucid.yml']
+    paths: ['poc-ucid/**', 'input/OCA-Input-Template.xlsx', '.github/workflows/poc-ucid.yml']
   workflow_dispatch:
 
 jobs:
@@ -31,6 +31,6 @@ jobs:
         run: |
           POC_PORT=8090 POC_OPEN_BROWSER=0 POC_DATA_DIR="$RUNNER_TEMP/poc" python -m app > "$RUNNER_TEMP/app.log" 2>&1 &
           for i in $(seq 1 20); do curl -sf http://127.0.0.1:8090/api/status && break; sleep 1; done
-          curl -sf -X POST -H 'Content-Type: application/json' -d '{"message":"dl385 2 cpu 128 GB"}' http://127.0.0.1:8090/api/chat | tee reply.json
+          curl -sf -X POST -H 'Content-Type: application/json' -d '{"message":"dl360 gen12 2 cpu 128 GB"}' http://127.0.0.1:8090/api/chat | tee reply.json
           grep -q '"ready": true' reply.json
           cat "$RUNNER_TEMP/app.log"

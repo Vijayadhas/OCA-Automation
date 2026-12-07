@@ -52,6 +52,8 @@
   .box { border-radius: 8px; padding: 10px 12px; margin: 10px 0; font-size: 13px; }
   .box.notes { background: var(--warn-soft); color: #78350f; }
   .box.issues { background: var(--bad-soft); color: var(--bad); }
+  .box.bom { background: var(--brand-soft); color: #064e3b; }
+  tfoot td { border-top: 2px solid var(--line); }
   .box ul { margin: 4px 0 0; padding-left: 18px; }
   .empty { color: var(--muted); padding: 24px 0; text-align: center; }
   .row { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
@@ -77,7 +79,7 @@
     <div id="messages"></div>
     <div class="chips" id="chips"></div>
     <form id="composer">
-      <textarea id="input" placeholder="Describe what you need, e.g. DL385 Gen11, 2 CPUs, 128 GB, 4 SSD" autofocus></textarea>
+      <textarea id="input" placeholder="Describe what you need, e.g. DL360 Gen12, 2 x 6530P, 256 GB, 4 x 1.92 TB SSD, Entry 5 years" autofocus></textarea>
       <button id="send" type="submit">Send</button>
     </form>
   </section>
@@ -94,8 +96,8 @@
     </div>
     <div class="tab" id="tab-import">
       <h2>Create many UCIDs from Excel</h2>
-      <p class="sub">One row per configuration. Rules are checked the same way as in the chat. Fill "Existing UCID" to save a new version of a saved one.</p>
-      <div class="actions" style="margin:0 0 12px"><a class="btn" href="/api/template.xlsx">Download template</a></div>
+      <p class="sub">Upload the same input workbook the OCA automation reads (Models and Components sheets), or the simple one-sheet template. One UCID per row, with its End BOM when "Generate End BOM" is Yes. Rules are checked the same way as in the chat; results come back in the automation's layout.</p>
+      <div class="actions" style="margin:0 0 12px"><a class="btn" href="/api/template.xlsx">Automation input template</a><a class="btn" href="/api/template-simple.xlsx">Simple template</a></div>
       <label class="drop" id="drop">Drop an .xlsx file here, or click to choose<input type="file" id="file" accept=".xlsx" hidden></label>
       <div id="import-result"></div>
     </div>
@@ -121,22 +123,32 @@ function setChips(list) {
   $("#chips").querySelectorAll(".chip").forEach((b) => (b.onclick = () => send(b.textContent)));
 }
 
-function renderConfig(config, ucid) {
+function renderConfig(config, ucid, extra = {}) {
   const box = $("#tab-config");
   if (!config || !config.model) {
     box.innerHTML = `<div class="empty">The configuration appears here as you chat.</div>`;
     return;
   }
   const qty = config.quantity || 1;
-  const rows = config.lines.map((l) => `<tr><td><span class="ucid-tag">${esc(l.part)}</span><div class="cat">${esc(l.category)}</div></td><td>${esc(l.description)}</td><td class="num">${l.qty}</td><td class="num">${l.qty * qty}</td></tr>`).join("");
+  const rows = config.lines.map((l) => `<tr><td><span class="ucid-tag">${esc(l.part)}</span><div class="cat">${esc(l.category)}</div></td><td>${esc(l.description)}</td><td class="num">${l.qty}</td><td class="num">${l.qty * qty}</td><td class="num">${money(l.price)}</td></tr>`).join("");
+  const spec = config.spec || {};
+  const bomBox = extra.end_ucid ? `<div class="box bom"><b>Start BOM</b> <span class="ucid-tag">${esc(ucid)}</span> &nbsp;→&nbsp; <b>End BOM</b> <span class="ucid-tag">${esc(extra.end_ucid)}</span> (associated)
+      ${extra.tiers ? `<table style="margin-top:6px"><thead><tr><th>BOM</th><th>Billing tier</th><th class="num">Allocated memory</th><th class="num">Servers</th><th class="num">Used CPU cores</th></tr></thead><tbody>
+      ${["Start", "End"].map((b) => `<tr><td>${b}</td><td>${esc(extra.tiers[b]["Billing Tier"])}</td><td class="num">${extra.tiers[b]["Allocated Memory"]}</td><td class="num">${extra.tiers[b]["Server"]}</td><td class="num">${extra.tiers[b]["Used CPU Core"]}</td></tr>`).join("")}</tbody></table>` : ""}</div>` : "";
   box.innerHTML = `
     <h2>${esc(config.model.name)}</h2>
-    <p class="sub">${esc(config.model.family)} · ${qty} unit${qty > 1 ? "s" : ""}${ucid ? ` · UCID <span class="ucid-tag">${esc(ucid)}</span>` : config.ready ? " · ready to save" : ""}</p>
+    <p class="sub">${config.model.part ? `<span class="ucid-tag">${esc(config.model.part)}</span> · ` : ""}${qty} unit${qty > 1 ? "s" : ""}${spec.service_level ? ` · ${esc(spec.service_level)} ${spec.service_years || ""} years` : ""}${ucid ? ` · UCID <span class="ucid-tag">${esc(ucid)}</span>` : config.ready ? ` · ready to save${spec.end_bom ? " (with End BOM)" : ""}` : ""}</p>
+    ${bomBox}
     ${config.issues.length ? `<div class="box issues"><b>Can't be saved yet</b><ul>${config.issues.map((i) => `<li>${esc(i)}</li>`).join("")}</ul></div>` : ""}
     ${config.missing.length ? `<div class="box notes"><b>Still needed:</b> ${config.missing.map((m) => esc(m.replace("_gb", "").replace("_", " "))).join(", ")}</div>` : ""}
     ${config.notes.length ? `<div class="box notes"><b>Rule checks and defaults</b><ul>${config.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></div>` : ""}
-    <table><thead><tr><th>Part</th><th>Description</th><th class="num">Per unit</th><th class="num">Total</th></tr></thead><tbody>${rows}</tbody></table>
-    ${ucid ? `<div class="actions"><a class="btn" href="/api/ucids/${encodeURIComponent(ucid)}.xlsx">Download Excel</a></div>` : ""}`;
+    <table><thead><tr><th>Part</th><th>Description</th><th class="num">Per unit</th><th class="num">Total</th><th class="num">Unit list price (USD)</th></tr></thead><tbody>${rows}</tbody>
+    <tfoot><tr><td colspan="4"><b>List price</b> <span class="cat">(parts with a price in OCA's menu, ${qty} unit${qty > 1 ? "s" : ""})</span></td><td class="num"><b>${money(config.list_price)}</b></td></tr></tfoot></table>
+    ${ucid ? `<div class="actions"><a class="btn" href="/api/ucids/${encodeURIComponent(ucid)}.xlsx">Download Excel</a>${extra.end_ucid ? `<a class="btn" href="/api/ucids/${encodeURIComponent(extra.end_ucid)}.xlsx">End BOM Excel</a>` : ""}</div>` : ""}`;
+}
+
+function money(value) {
+  return value === null || value === undefined ? "" : Number(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 async function send(text) {
@@ -159,8 +171,15 @@ async function send(text) {
       html: data.ucid ? `<br><a href="/api/ucids/${encodeURIComponent(data.ucid)}.xlsx">Download ${esc(data.ucid)} as Excel</a>` : "",
       meta: data.understood_by === "ai" ? "read by AI" : "read offline",
     });
-    renderConfig(data.config, data.ucid);
-    setChips(data.confirming ? ["Yes, save it", "Change memory to 256 GB", "Start over"] : saved ? ["Change memory to 256 GB", "Start over"] : ["Help"]);
+    let extra = { end_ucid: data.end_ucid, tiers: data.tiers };
+    if (data.ucid && !data.end_ucid) {
+      // An opened UCID: show its End BOM from the saved record.
+      const info = await fetch(`/api/ucids/${encodeURIComponent(data.ucid)}`).then((r) => r.ok ? r.json() : null).catch(() => null);
+      const b = info && info.config && info.config.bom;
+      if (b && b.role === "Start") extra = { end_ucid: b.end_ucid, tiers: b.tiers };
+    }
+    renderConfig(data.config, data.ucid, extra);
+    setChips(data.confirming ? ["Yes, save it", "Change memory to 256 GB", "No end BOM", "Start over"] : saved ? ["Change memory to 512 GB", "Start over"] : ["Help"]);
     if (saved) loadSaved();
   } catch (e) {
     thinking.remove();
@@ -177,7 +196,7 @@ async function loadSaved() {
   const list = data.ucids || [];
   $("#saved-list").innerHTML = list.length ? `<table><thead><tr><th>UCID</th><th>Configuration</th><th>From</th><th></th></tr></thead><tbody>${list.map((u) => `
     <tr><td><span class="ucid-tag">${esc(u.ucid)}</span><div class="cat">${esc(u.created_at.replace("T", " ").replace("+00:00", " UTC"))}</div></td>
-    <td>${esc(u.summary)}${u.job_id ? `<div class="cat">${esc(u.job_id)}</div>` : ""}</td><td>${esc(u.source)}</td>
+    <td>${esc(u.summary)}${u.job_id ? `<div class="cat">${esc(u.job_id)}</div>` : ""}</td><td>${esc({ "end-bom": "End BOM", chat: "Chat", excel: "Excel" }[u.source] || u.source)}</td>
     <td style="white-space:nowrap"><button class="secondary open" data-ucid="${esc(u.ucid)}" style="height:30px;padding:0 10px">Open</button>
     <a class="btn" style="height:30px;padding:0 10px" href="/api/ucids/${encodeURIComponent(u.ucid)}.xlsx">Excel</a></td></tr>`).join("")}</tbody></table>`
     : `<div class="empty">${q ? "No match." : "No UCIDs saved yet."}</div>`;
@@ -191,10 +210,10 @@ async function upload(file) {
   const data = await res.json();
   if (!res.ok) { $("#import-result").innerHTML = `<div class="box issues">${esc(data.error)}</div>`; return; }
   $("#import-result").innerHTML = `
-    <p><b>${data.created}</b> UCID${data.created === 1 ? "" : "s"} created, <b>${data.failed}</b> failed.</p>
+    <p><b>${data.created}</b> UCID${data.created === 1 ? "" : "s"} created${Object.entries(data.counts || {}).filter(([, n]) => n).map(([s, n]) => `, <b>${n}</b> ${s.toLowerCase()}`).join("")}${data.counts && data.counts.Unsupported ? ` <span class="cat">(unsupported: model not in the product list)</span>` : ""}.</p>
     <div class="actions" style="margin:0 0 12px"><a class="btn" href="${data.download}">Download results Excel</a></div>
-    <table><thead><tr><th>Job</th><th>Status</th><th>UCID</th><th>Details</th></tr></thead><tbody>${data.results.map((r) => `
-      <tr><td>${esc(r.job_id)}</td><td class="status-${esc(r.status.split(" ")[0])}">${esc(r.status)}</td><td class="ucid-tag">${esc(r.ucid || "")}</td>
+    <table><thead><tr><th>Job</th><th>Status</th><th>Start / End BOM UCID</th><th>Details</th></tr></thead><tbody>${data.results.map((r) => `
+      <tr><td>${esc(r.job_id)}<div class="cat">${esc(r.model_number || "")}</div></td><td class="status-${esc(r.status.split(" ")[0])}">${esc(r.status)}</td><td class="ucid-tag">${esc(r.ucid || "")}${r.end_ucid ? `<div class="cat">End ${esc(r.end_ucid)}</div>` : ""}</td>
       <td>${esc(r.summary)}${r.problems.length ? `<div class="box issues">${r.problems.map(esc).join("<br>")}</div>` : ""}${r.notes.length ? `<div class="cat">${r.notes.map(esc).join("<br>")}</div>` : ""}</td></tr>`).join("")}</tbody></table>`;
   loadSaved();
 }
@@ -220,8 +239,10 @@ fetch("/api/status").then((r) => r.json()).then((s) => {
   const pill = $("#ai-pill");
   pill.textContent = s.ai.enabled ? "AI: " + s.ai.description : "Offline mode (no AI)";
   pill.classList.toggle("off", !s.ai.enabled);
-  addMessage(`Hi! Tell me what you need and I'll build the configuration and its UCID.\nModels: ${s.models.map((m) => m.name).join(", ")}.`, "bot");
-  setChips([`${s.models[0].name.replace(/^ProLiant /, "")}, 2 processors, 128 GB, 4 x 1.92 TB SSD, Lite 5 years`, "Help"]);
+  const short = (m) => m.name.replace(/^ProLiant (Compute )?/, "");
+  addMessage(`Hi! Tell me what you need and I'll build the configuration and its UCID${s.end_bom && s.end_bom.default ? " (Start BOM and End BOM)" : ""}.\nModels: ${s.models.map((m) => `${short(m)} (${m.part || m.id})`).join(", ")}.`, "bot");
+  const multi = s.models.find((m) => m.processors.max > 1) || s.models[0];
+  setChips([`${short(multi)}, ${multi.processors.max} processors, 256 GB, 4 x 1.92 TB SSD, ${(multi.services[1] || multi.services[0] || { level: "" }).level} 5 years`, "Help"]);
 });
 </script>
 </body>

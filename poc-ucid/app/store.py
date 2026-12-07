@@ -56,7 +56,11 @@ class Store:
     def close(self) -> None:
         self._db.close()
 
-    def _new_base(self) -> str:
+    def _new_base(self, prefer: str | None = None) -> str:
+        if prefer and not self._db.execute("SELECT 1 FROM configs WHERE base = ?", (prefer,)).fetchone():
+            if self.style == "readable" and prefer.startswith("UC-"):
+                self._db.execute("UPDATE counter SET value = MAX(value, ?) WHERE id = 1", (int(prefer.rsplit("-", 1)[1]),))
+            return prefer
         if self.style == "readable":
             self._db.execute("UPDATE counter SET value = value + 1 WHERE id = 1")
             value = self._db.execute("SELECT value FROM counter WHERE id = 1").fetchone()[0]
@@ -67,8 +71,9 @@ class Store:
                 return base
 
     def save(self, config: dict[str, Any], summary: str, source: str = "chat", base: str | None = None,
-             job_id: str | None = None) -> str:
-        """Save a configuration and return its UCID. With `base`, saves the next version of it."""
+             job_id: str | None = None, prefer_base: str | None = None) -> str:
+        """Save a configuration and return its UCID. With `base`, saves the next version of it; else a
+        new UCID, `prefer_base` when that number is free (OCA numbers an End BOM right after its Start BOM)."""
         with self._lock, self._db:
             if base:
                 row = self._db.execute("SELECT MAX(version) FROM configs WHERE base = ?", (base,)).fetchone()
@@ -76,7 +81,7 @@ class Store:
                     raise KeyError(f"UCID {base} not found")
                 version = row[0] + 1
             else:
-                base, version = self._new_base(), 1
+                base, version = self._new_base(prefer_base), 1
             self._db.execute(
                 "INSERT INTO configs (base, version, created_at, model, summary, source, job_id, config_json) VALUES (?,?,?,?,?,?,?,?)",
                 (
@@ -85,6 +90,17 @@ class Store:
                 ),
             )
         return format_ucid(base, version)
+
+    def update_config(self, ucid: str, config: dict[str, Any]) -> None:
+        """Replace the stored configuration of one saved UCID (used to link a Start BOM to its End BOM)."""
+        parsed = parse_ucid(ucid)
+        if not parsed or parsed[1] is None:
+            raise KeyError(f"UCID {ucid} not found")
+        with self._lock, self._db:
+            done = self._db.execute("UPDATE configs SET config_json = ? WHERE base = ? AND version = ?",
+                                    (json.dumps(config), parsed[0], parsed[1])).rowcount
+        if not done:
+            raise KeyError(f"UCID {ucid} not found")
 
     def get(self, ucid: str) -> dict[str, Any] | None:
         """A saved configuration by UCID; a base alone gives its latest version."""

@@ -25,14 +25,17 @@ FIELDS_HELP = """Return ONLY one JSON object with these keys (use null when the 
   "intent": "configure" | "confirm" | "reset" | "open" | "help",
   "model": string or null,           // one of the model names below
   "processors": integer or null,     // number of processors (CPUs)
-  "processor": string or null,       // processor named by the user, e.g. "9354" or "Gold 6430"
+  "processor": string or null,       // processor named by the user, e.g. "6530P", "32-core" or a part number
   "memory_gb": integer or null,      // total memory in GB (1 TB = 1024)
   "drive_type": "SSD" | "HDD" | null,
+  "drive_interface": "NVMe" | "SAS" | "SATA" | null,
   "drive_count": integer or null,
   "drive_tb": number or null,        // size of one drive in TB (960 GB = 0.96)
   "service_level": string or null,   // one of the service levels below
   "service_years": integer or null,
-  "quantity": integer or null,       // number of units
+  "quantity": integer or null,       // number of units (servers)
+  "components": [{"part": string, "qty": integer or null}] or null,  // parts named by part number, e.g. P26259-B21; qty 0 = remove
+  "end_bom": true | false | null,    // false when the user does not want an End BOM, true when they ask for one
   "ucid": string or null             // a UCID the user wants to open, e.g. 1234567890-01
 }
 Rules:
@@ -51,9 +54,12 @@ class AIError(Exception):
 def build_prompt(catalog: Catalog) -> str:
     models = []
     for m in catalog.summary():
+        cpus = m["processors"]["options"]
+        listed = "; ".join(re.sub(r"\s+Processor( for HPE)?$", "", o) for o in cpus[:40])
         models.append(
-            f"- {m['name']} ({m['family']}): processors {m['processors']['min']}-{m['processors']['max']}, "
-            f"processor options: {'; '.join(m['processors']['options'])}; drives: {', '.join(m['drive_types']) or 'none'}; "
+            f"- {m['name']} (model number {m.get('part', '')}, {m['family']}): processors {m['processors']['min']}-{m['processors']['max']}, "
+            f"processor options: {listed}; drives: {', '.join(m['drive_types']) or 'none'} "
+            f"{('(' + ', '.join(m.get('drive_interfaces', [])) + ')') if m.get('drive_interfaces') else ''}; "
             f"services: {', '.join(s['level'] for s in m['services'])}"
         )
     return (

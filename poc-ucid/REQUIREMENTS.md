@@ -51,37 +51,47 @@ creates and stores the UCID itself.
 - UCIDs in SQLite (`data/ucid.db`), format `1234567890-01` (`UCID_STYLE=oca`) or
   `UC-2026-000123-01` (`readable`); search, reopen, Excel download.
 - Excel template, import (one UCID per row, "Existing UCID" column for a new version) and results file.
-- **The product list is sample data**: 3 models with placeholder part numbers starting `S-`.
+
+## Done (2026-12-07, next steps 1–4; 55 offline tests)
+
+1. **Real product list.** `tools/build_catalog.py <capture folders or zips>` builds `data/catalog.json`
+   from captured OCA Menu pages: 7 models (P71437-B21, P75217-B21, P75218-B21, P75220-B21 DL320 Gen12;
+   P72176-B21 DL360 Gen12; P83540-B21 DL580 Gen12; S7V49A CM380 Gen12), each with OCA part numbers,
+   descriptions, list prices (USD), choice limits and the parts OCA had selected; every other menu part
+   can be named by number. P86628-B21 (DL110 Gen12) is skipped: no Processor choice in its captures.
+   The `OCA-run-*.zip` files named before (P06011-B21, P46252-B21, P53921-B21, S8J33A, P97048-B21) were
+   not on the development PC; add them by running the tool again with those folders. The sample catalog
+   is now `tests/fixtures/sample_catalog.json` (rule tests only).
+2. **Same Excel as the automation.** `input/OCA-Input-Template.xlsx` imports as-is (Models +
+   Components; processor and memory default as OCA starts the model); results in the automation's
+   layout (Results with its 32 columns, Summary, BOM Details, BOM UCIDs) plus a BOM sheet with prices.
+   Models without a captured menu are "Unsupported", as in the automation.
+3. **Start BOM / End BOM.** Two captured End BOM pages (DL320 Gen12, DL380 Gen11 Commvault) gave the
+   rule: billing tier "<model> #1 (<memory>GB Memory)", Start = memory × 0.85 allocated, servers,
+   cores; End = Start × 3; End BOM UCID is the next number (`5157250710-01` → `5157250711-01`). The pair
+   is versioned together; opening an End BOM opens its Start BOM. "No end BOM" in the chat or
+   Generate End BOM = No saves the Start BOM only.
+4. **UCID format.** A real OCA UCID is `5157250710-01`: the existing `UCID_STYLE=oca` format.
 
 ## Next steps, in order (for the 2026-12-09 demo)
 
-1. **Real product list.** Build `data/catalog.json` from the OCA pages captured in the earlier run
-   zips (the `html` folders in the OCA-run-*.zip files: P06011-B21, P46252-B21, P53921-B21,
-   S8J33A, P97048-B21). Take sections, choices and item rows (part number, description) from them,
-   and match models by part number as well as by name (`Catalog.find`). Do not commit the raw page
-   captures; commit only the catalog built from them.
-2. **Same Excel as the automation.** Import the automation's input template
-   (`input/OCA-Input-Template.xlsx`: *Models* sheet = Job ID, Model Number, Model Type, Model
-   Description, Customer Account, Country, Service Type, Server, Integration Rack Part number,
-   Solution Name, Generate End BOM, Enabled, Notes; *Components* sheet = Job ID, Section, Product
-   Number, Quantity, Selection Type, Configuration Text, Sequence). Write results in the automation's
-   layout: *Results*, *Summary*, *BOM Details* (Job ID, Model Number, BOM, BOM UCID, Tier + columns),
-   *BOM UCIDs* (Job ID, Model Number, Start BOM UCID, End BOM UCID, End BOM Associated, Execution
-   Status, Comments).
-3. **Start BOM and End BOM** with billing tiers, when "Generate End BOM" is Yes: two linked UCIDs.
-   Waiting for the client's example of a successful run (see open questions); until then use a simple,
-   clearly labelled rule.
-4. **UCID format**: switch `UCID_STYLE` (or add a style) once a real OCA UCID example arrives.
-5. Live test with a Groq key, and once with Ollama `qwen3:4b` on the 16 GB laptop.
-6. Demo dry run following the script in `README.md`.
+1. Live test with a Groq key, and once with Ollama `qwen3:4b` on the 16 GB laptop.
+2. Demo dry run on the laptop following the script in `README.md`.
+3. If the client sends more run zips, rebuild the catalog with them (`tools/build_catalog.py`).
+
+## Assumptions in the catalog to confirm
+
+- DIMM counts per processor 1, 2, 4, 8, 16 (balanced population); OCA links to HPE's population rules.
+- "Standard parts" (power supplies ×2 with matching cords, rail, fan kits, heat sink, controller) are
+  what OCA had selected in the captured runs, not OCA's own defaults.
+- The billing tier code OCA appends (e.g. "D2E", "52E") is not reproduced.
 
 ## Open questions for the client
 
-- One real UCID example from OCA (digits may be masked). Should POC UCIDs look the same, or clearly
-  different so nobody mixes them with real ones?
-- Is the Start BOM / End BOM pair with billing tiers needed in the demo, or is one configuration with
-  one UCID enough? If needed: one successful run's results file (for example JOB-001, "Passed end to
-  end"), which shows real UCIDs, Start/End BOM and tier values.
+- POC UCIDs now look exactly like OCA's (`5157250710-01`). Keep that, or use `UCID_STYLE=readable`
+  (`UC-2026-000123-01`) so nobody mixes them with real ones?
+- Is the Start BOM / End BOM pair needed in the demo (on by default now)? Is growth ×3 right for all
+  models, or does it depend on the deal?
 - May chat text go to a cloud AI (Groq), and whose API key is used? Otherwise local only (Ollama).
 - Which models must the demo cover?
 - Must it be Java, or is Python fine?
@@ -90,6 +100,6 @@ creates and stores the UCID itself.
 
 ## Notes from the earlier run zips
 
-All 8 run zips received so far are failed or unsupported runs (JOB-015, 023, 120–131); none holds a
+(Earlier note.) All 8 run zips received so far are failed or unsupported runs (JOB-015, 023, 120–131); none holds a
 real UCID, Start/End BOM or billing tier value. They do hold about 220 captured OCA pages with real
 part numbers for the models above.
