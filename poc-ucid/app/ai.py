@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import urllib.error
 import urllib.request
 from typing import Any
@@ -52,15 +53,15 @@ class AIError(Exception):
 
 
 def build_prompt(catalog: Catalog) -> str:
+    # Kept short on purpose: every message sends this prompt, and Groq's free tier allows 8,000 tokens
+    # a minute. Processor options are not listed: the AI passes on what the user named ("6530P",
+    # "32-core") and the configurator matches it against the catalog.
     models = []
     for m in catalog.summary():
-        cpus = m["processors"]["options"]
-        listed = "; ".join(re.sub(r"\s+Processor( for HPE)?$", "", o) for o in cpus[:40])
+        interfaces = m.get("drive_interfaces") or []
         models.append(
-            f"- {m['name']} (model number {m.get('part', '')}, {m['family']}): processors {m['processors']['min']}-{m['processors']['max']}, "
-            f"processor options: {listed}; drives: {', '.join(m['drive_types']) or 'none'} "
-            f"{('(' + ', '.join(m.get('drive_interfaces', [])) + ')') if m.get('drive_interfaces') else ''}; "
-            f"services: {', '.join(s['level'] for s in m['services'])}"
+            f"- {m['name']} (model number {m.get('part', '')}): processors {m['processors']['min']}-{m['processors']['max']}; "
+            f"drives {'/'.join(m['drive_types']) or 'none'}{(' ' + '/'.join(interfaces)) if interfaces else ''}"
         )
     return (
         "You read messages from a user who is configuring a server or storage product, "
@@ -123,7 +124,10 @@ class AIClient:
 
     def _post(self, body: dict[str, Any]) -> dict[str, Any]:
         url = self.settings.ai_base_url + "/chat/completions"
-        headers = {"Content-Type": "application/json"}
+        # A User-Agent of its own: Groq's Cloudflare front end refuses Python's default one
+        # ("Python-urllib/3.x") with HTTP 403 "error code: 1010".
+        headers = {"Content-Type": "application/json", "Accept": "application/json",
+                   "User-Agent": "ucid-configurator-poc/1.0"}
         if self.settings.ai_api_key:
             headers["Authorization"] = f"Bearer {self.settings.ai_api_key}"
         request = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
@@ -136,6 +140,17 @@ class AIClient:
         except (urllib.error.URLError, TimeoutError, OSError) as error:
             raise AIError(f"AI service not reachable at {url}: {error}") from error
 
+    def _post_retrying(self, body: dict[str, Any]) -> dict[str, Any]:
+        """_post, waiting once when a per-minute limit is hit (HTTP 429 "try again in 5.9s")."""
+        try:
+            return self._post(body)
+        except AIError as error:
+            wait = re.search(r"HTTP 429.*?try again in ([\d.]+)\s*s", str(error))
+            if not wait or float(wait.group(1)) > 20:
+                raise
+            time.sleep(float(wait.group(1)) + 0.5)
+            return self._post(body)
+
     def extract(self, message: str, current: dict[str, Any], last_question: str | None) -> dict[str, Any]:
         """The fields in `message`, as a dict (see FIELDS_HELP)."""
         context = {k: v for k, v in current.items() if v is not None}
@@ -147,18 +162,23 @@ class AIClient:
         body: dict[str, Any] = {
             "model": self.settings.ai_model,
             "temperature": 0,
+            # The JSON needs ~150 tokens; a cap keeps each request small on free tiers that count
+            # tokens per minute (Groq free: 8,000).
+            "max_tokens": 512,
             "messages": [{"role": "system", "content": self.system_prompt}, {"role": "user", "content": user}],
         }
+        if "gpt-oss" in self.settings.ai_model:
+            body["reasoning_effort"] = "low"  # reading fields needs no long reasoning; faster and fewer tokens
         if self._json_mode:
             body["response_format"] = {"type": "json_object"}
         try:
-            reply = self._post(body)
+            reply = self._post_retrying(body)
         except AIError as error:
             # Some servers reject response_format; try once without it and remember.
             if self._json_mode and "HTTP 400" in str(error):
                 self._json_mode = False
                 body.pop("response_format", None)
-                reply = self._post(body)
+                reply = self._post_retrying(body)
             else:
                 raise
         try:

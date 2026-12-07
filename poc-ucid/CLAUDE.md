@@ -23,4 +23,5 @@ run.cmd                                   # Windows: set up .venv and start
 python -m unittest discover -s tests      # tests (no network needed)
 python -m app                             # start without the scripts
 python tools/build_catalog.py <dirs|zips> # rebuild data/catalog.json from captured OCA pages
+python tools/live_ai_check.py             # live check of the AI set in .env (sends only demo messages)
 ```

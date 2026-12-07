@@ -104,6 +104,27 @@ class AIChatTest(unittest.TestCase):
         finally:
             fake.close()
 
+    def test_request_fits_free_tiers(self):
+        """Found in the live Groq test: Cloudflare refuses Python's default User-Agent (403 / 1010),
+        and the free tier's 8,000 tokens a minute need a short prompt, a reply cap and one retry on 429."""
+        from helpers import REAL
+        limit = (429, '{"error":{"message":"Rate limit reached ... Please try again in 0.2s. Need more tokens?"}}')
+        fake = FakeAI([limit, {"intent": "configure", "memory_gb": 512}])
+        try:
+            s = settings(AI_BASE_URL=fake.url, AI_MODEL="openai/gpt-oss-20b", AI_API_KEY="k")
+            found = AIClient(s, CATALOG).extract("make it half a terabyte", {}, None)
+            self.assertEqual(found["memory_gb"], 512)
+            self.assertEqual(len(fake.requests), 2)        # waited and tried again
+            first = fake.requests[0]
+            self.assertNotIn("Python-urllib", first["agent"])
+            self.assertLessEqual(first["body"]["max_tokens"], 512)
+            self.assertEqual(first["body"]["reasoning_effort"], "low")
+        finally:
+            fake.close()
+        prompt = AIClient(settings(AI_BASE_URL="http://x/v1", AI_MODEL="qwen3:4b"), REAL).system_prompt
+        self.assertLess(len(prompt), 4000)                 # ~1,000 tokens with all real models
+        self.assertIn("P72176-B21", prompt)
+
     def test_falls_back_to_offline_when_ai_is_down(self):
         s = settings(AI_BASE_URL="http://127.0.0.1:9/v1", AI_MODEL="x", AI_TIMEOUT="2")
         self.assertTrue(s.ai_enabled)

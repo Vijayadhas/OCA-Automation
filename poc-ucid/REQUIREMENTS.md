@@ -73,9 +73,17 @@ creates and stores the UCID itself.
    Generate End BOM = No saves the Start BOM only.
 4. **UCID format.** A real OCA UCID is `5157250710-01`: the existing `UCID_STYLE=oca` format.
 
+5. **Live AI test with Groq** (2026-12-07, `openai/gpt-oss-20b`): `tools/live_ai_check.py` read 10/10
+   demo messages right (29/29 fields, 0.6–0.8 s each, including "half a terabyte", "six 8 TB hard
+   disks", "we don't need an end BOM", "two" as an answer), and a whole chat saved a Start/End BOM
+   pair. Fixed on the way: a User-Agent of the app's own (Groq's Cloudflare refused Python's default
+   with 403 "error code: 1010"); a shorter prompt (no processor lists: 10,000 → 2,600 characters),
+   `max_tokens` 512 and low reasoning effort, because the free tier allows 8,000 tokens a minute;
+   one wait-and-retry when that limit is hit.
+
 ## Next steps, in order (for the 2026-12-09 demo)
 
-1. Live test with a Groq key, and once with Ollama `qwen3:4b` on the 16 GB laptop.
+1. Live test once with Ollama `qwen3:4b` on the 16 GB laptop (`python tools/live_ai_check.py`).
 2. Demo dry run on the laptop following the script in `README.md`.
 3. If the client sends more run zips, rebuild the catalog with them (`tools/build_catalog.py`).
 

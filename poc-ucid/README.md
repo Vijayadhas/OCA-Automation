@@ -76,6 +76,7 @@ enough and results are the same whichever AI is used.
 |---|---|
 | `data/catalog.json` | Models, parts, prices and rules, built from captured OCA Menu pages by `tools/build_catalog.py`. |
 | `tools/build_catalog.py` | Rebuilds the catalog: `python tools/build_catalog.py <capture folders or zips>`. |
+| `tools/live_ai_check.py` | Checks the AI set in `.env` reads the demo messages right: `python tools/live_ai_check.py` (Groq: 10/10, under 1 s each). |
 | `app/configurator.py` | Builds and checks a configuration from the catalog rules. |
 | `app/bom.py` | Saves a UCID, and its End BOM with billing tiers. |
 | `app/ai.py` | OpenAI-compatible AI client (Groq, Ollama, …). |

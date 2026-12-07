@@ -41,7 +41,8 @@ def settings(**overrides: str):
 class FakeAI:
     """A local OpenAI-compatible /chat/completions server that answers from a list of replies.
 
-    Each reply is a dict (sent back as the JSON content), a str (sent as-is), or an int (an HTTP error)."""
+    Each reply is a dict (sent back as the JSON content), a str (sent as-is), an int (an HTTP error),
+    or (int, str) (an HTTP error with that body)."""
 
     def __init__(self, replies: list):
         self.replies = list(replies)
@@ -54,9 +55,13 @@ class FakeAI:
 
             def do_POST(self):  # noqa: N802
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                fake.requests.append({"path": self.path, "body": body, "auth": self.headers.get("Authorization")})
+                fake.requests.append({"path": self.path, "body": body, "auth": self.headers.get("Authorization"),
+                                      "agent": self.headers.get("User-Agent")})
                 reply = fake.replies.pop(0) if fake.replies else {}
-                if isinstance(reply, int):
+                if isinstance(reply, tuple):
+                    data = reply[1].encode()
+                    self.send_response(reply[0])
+                elif isinstance(reply, int):
                     data = b'{"error": "rejected"}'
                     self.send_response(reply)
                 else:
