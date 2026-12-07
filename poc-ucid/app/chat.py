@@ -3,6 +3,7 @@ configuration, and saves it as a UCID when the user confirms.
 """
 from __future__ import annotations
 
+import re
 import threading
 import uuid
 from dataclasses import dataclass, field
@@ -13,6 +14,17 @@ from .ai import AIClient, AIError
 from .catalog import Catalog
 from .configurator import SPEC_FIELDS, Configuration, build, clean_components, describe
 from .store import Store
+
+# A message that starts like this is never agreement to save, whatever the AI says ("no end BOM", "no").
+REFUSAL = re.compile(r"^\s*(no|nope|nah|not yet|don'?t|do not|wait|hold on|stop)\b", re.I)
+END_BOM_WORDS = re.compile(r"end\s*-?\s*bom", re.I)
+PART_WORDS = re.compile(r"\b[A-Z0-9]{5,7}-[A-Z0-9]{3}\b|\b[A-Z]\d[A-Z0-9]{2}\d{2}[A-Z]{1,2}\b", re.I)  # P26259-B21, S7V49A
+
+
+def fingerprint(config: Configuration) -> tuple:
+    """What saving would store: the parts and quantities, plus the choices that are not parts."""
+    return (tuple((line.part, line.qty) for line in config.lines),
+            tuple(config.spec.get(k) for k in ("quantity", "service_level", "service_years", "end_bom")))
 
 HELP_TEXT = (
     "Describe what you need in one message, for example:\n"
@@ -67,6 +79,12 @@ class ChatService:
         except AIError as error:
             offline["_ai_error"] = str(error)
             return offline, "offline (AI error)"
+        # Found in the dry run: the AI echoes the current configuration and sometimes flips a value
+        # (end_bom false -> true on a plain "yes"). Take these only when the message talks about them.
+        if not END_BOM_WORDS.search(text):
+            found.pop("end_bom", None)
+        if not PART_WORDS.search(text):
+            found.pop("components", None)
         # The AI leads; the offline reading fills anything it left out.
         for key, value in offline.items():
             if key == "intent":
@@ -77,6 +95,9 @@ class ChatService:
             if offline.get("ucid"):
                 found["ucid"] = offline["ucid"]
         found.setdefault("intent", "configure")
+        if found["intent"] == "confirm" and REFUSAL.match(text):
+            # Found in the dry run: Groq read "no end BOM", even a bare "no", as agreement to save.
+            found["intent"] = "configure"
         return found, "ai"
 
     # -- the conversation ------------------------------------------------------------------------
@@ -107,9 +128,6 @@ class ChatService:
         if intent == "open":
             return self._open(session, str(found.get("ucid") or ""))
 
-        if intent == "confirm":
-            return self._confirm(session)
-
         if found.get("components"):
             # Parts named by number add to (or, with quantity 0, remove from) the parts asked for so far.
             merged = {c["part"]: c for c in clean_components(session.spec.get("components"))}
@@ -120,6 +138,13 @@ class ChatService:
                     merged[comp["part"]] = comp
             found["components"] = list(merged.values())
         changed = [k for k in SPEC_FIELDS if found.get(k) is not None and found.get(k) != session.spec.get(k)]
+        if intent == "confirm":
+            # The AI echoes the current configuration, sometimes worded differently; only a change to
+            # what would be saved counts. "yes, but no end BOM": apply it and show it again, so only
+            # what the user saw is saved.
+            trial = dict(session.spec, **{k: found[k] for k in changed})
+            if fingerprint(build(trial, self.catalog)) == fingerprint(build(session.spec, self.catalog)):
+                return self._confirm(session)
         for key in changed:
             session.spec[key] = found[key]
         if changed and "model" in changed:
@@ -161,6 +186,10 @@ class ChatService:
 
     def _confirm(self, session: Session) -> dict[str, Any]:
         config = build(session.spec, self.catalog)
+        if session.editing_ucid and not session.confirming and config.ready:
+            # Nothing changed since it was saved or opened: no identical next version.
+            return self._say(session, f"That is already saved as {session.editing_ucid}. "
+                                      "Tell me what to change, or say \"start over\".", config)
         if not config.ready:
             if config.issues or config.missing:
                 return self._present(session, config)

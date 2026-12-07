@@ -40,7 +40,8 @@ FIELDS_HELP = """Return ONLY one JSON object with these keys (use null when the 
   "ucid": string or null             // a UCID the user wants to open, e.g. 1234567890-01
 }
 Rules:
-- intent "confirm" only when the user agrees to save (yes, ok, save, confirm).
+- intent "confirm" only when the user agrees to save (yes, ok, save, confirm). "no", "not yet",
+  "no end BOM" or any change is never "confirm": use "configure" and fill the change.
 - intent "reset" when the user wants to start a new configuration.
 - intent "open" when the user wants to open or change a saved UCID.
 - Only fill what the user says in THIS message. Changes like "make it 256 GB" fill only memory_gb.
@@ -49,7 +50,17 @@ Rules:
 
 
 class AIError(Exception):
-    pass
+    def __init__(self, message: str, retry_after: float | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after  # seconds, when a rate limit says when to try again
+
+
+def retry_after(detail: str) -> float | None:
+    """Seconds from a rate-limit reply such as "Please try again in 5.95s" or "in 82.49ms"."""
+    match = re.search(r"try again in ([\d.]+)\s*(ms|s)\b", detail)
+    if not match:
+        return None
+    return float(match.group(1)) / (1000 if match.group(2) == "ms" else 1)
 
 
 def build_prompt(catalog: Catalog) -> str:
@@ -136,19 +147,22 @@ class AIClient:
                 return json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as error:
             detail = error.read().decode("utf-8", "replace")[:300]
+            if error.code == 429:
+                # The provider's text names the account and its plans; users see only this.
+                raise AIError("AI service answered HTTP 429: the AI's per-minute limit was reached",
+                              retry_after(detail)) from error
             raise AIError(f"AI service answered HTTP {error.code}: {detail}") from error
         except (urllib.error.URLError, TimeoutError, OSError) as error:
             raise AIError(f"AI service not reachable at {url}: {error}") from error
 
     def _post_retrying(self, body: dict[str, Any]) -> dict[str, Any]:
-        """_post, waiting once when a per-minute limit is hit (HTTP 429 "try again in 5.9s")."""
+        """_post, waiting once when a per-minute limit is hit (HTTP 429 "try again in 5.9s" / "in 82ms")."""
         try:
             return self._post(body)
         except AIError as error:
-            wait = re.search(r"HTTP 429.*?try again in ([\d.]+)\s*s", str(error))
-            if not wait or float(wait.group(1)) > 20:
+            if error.retry_after is None or error.retry_after > 20:
                 raise
-            time.sleep(float(wait.group(1)) + 0.5)
+            time.sleep(error.retry_after + 0.5)
             return self._post(body)
 
     def extract(self, message: str, current: dict[str, Any], last_question: str | None) -> dict[str, Any]:

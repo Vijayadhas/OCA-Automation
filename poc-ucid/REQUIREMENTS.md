@@ -81,10 +81,21 @@ creates and stores the UCID itself.
    `max_tokens` 512 and low reasoning effort, because the free tier allows 8,000 tokens a minute;
    one wait-and-retry when that limit is hit.
 
+6. **Demo dry run** (2026-12-07, development PC, Groq): the README demo script over HTTP and in a
+   headless browser, at presenter pace. Every message read by the AI in 0.4–1 s; Excel downloads; the
+   automation template import gives 6 UCID pairs and 14 unsupported. Fixed on the way: Groq read "no
+   end BOM", even a bare "no", as agreement to save, and on a plain "yes" echoed the configuration
+   with the End BOM switched back on; the app now never saves on a refusal, shows a change made
+   together with "yes" before saving, takes End BOM and part numbers from the AI only when the
+   message names them, and says "already saved" instead of making an identical next version. "No
+   End BOM" now shows in the reply and the panel. The 429 retry reads waits in milliseconds, and
+   Groq's raw error text (account id, plans) no longer reaches the chat.
+
 ## Next steps, in order (for the 2026-12-09 demo)
 
-1. Live test once with Ollama `qwen3:4b` on the 16 GB laptop (`python tools/live_ai_check.py`).
-2. Demo dry run on the laptop following the script in `README.md`.
+1. Demo dry run on the laptop: copy `.env`, start with `run.cmd`, follow the script in `README.md`.
+2. Optional: live test with Ollama `qwen3:4b` on the laptop (`python tools/live_ai_check.py`), only
+   if the client asks for no cloud AI. If Groq is unreachable, type numbers as digits ("2 x 6530P").
 3. If the client sends more run zips, rebuild the catalog with them (`tools/build_catalog.py`).
 
 ## Assumptions in the catalog to confirm

@@ -495,6 +495,8 @@ def describe(config: Configuration) -> str:
         bits.append(f"{s['service_level']} support {s['service_years']} years")
     if (s.get("quantity") or 1) > 1:
         bits.append(f"quantity {s['quantity']}")
+    if s.get("end_bom") is False:
+        bits.append("no End BOM")  # the default (with End BOM) is not repeated in every reply
     return ", ".join(bits)
 
 

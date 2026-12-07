@@ -79,7 +79,7 @@
     <div id="messages"></div>
     <div class="chips" id="chips"></div>
     <form id="composer">
-      <textarea id="input" placeholder="Describe what you need, e.g. DL360 Gen12, 2 x 6530P, 256 GB, 4 x 1.92 TB SSD, Entry 5 years" autofocus></textarea>
+      <textarea id="input" placeholder="Describe what you need, e.g. DL360 Gen12, 2 x 6530P, 256 GB, 4 x 1.92 TB SSD" autofocus></textarea>
       <button id="send" type="submit">Send</button>
     </form>
   </section>
@@ -137,7 +137,7 @@ function renderConfig(config, ucid, extra = {}) {
       ${["Start", "End"].map((b) => `<tr><td>${b}</td><td>${esc(extra.tiers[b]["Billing Tier"])}</td><td class="num">${extra.tiers[b]["Allocated Memory"]}</td><td class="num">${extra.tiers[b]["Server"]}</td><td class="num">${extra.tiers[b]["Used CPU Core"]}</td></tr>`).join("")}</tbody></table>` : ""}</div>` : "";
   box.innerHTML = `
     <h2>${esc(config.model.name)}</h2>
-    <p class="sub">${config.model.part ? `<span class="ucid-tag">${esc(config.model.part)}</span> · ` : ""}${qty} unit${qty > 1 ? "s" : ""}${spec.service_level ? ` · ${esc(spec.service_level)} ${spec.service_years || ""} years` : ""}${ucid ? ` · UCID <span class="ucid-tag">${esc(ucid)}</span>` : config.ready ? ` · ready to save${spec.end_bom ? " (with End BOM)" : ""}` : ""}</p>
+    <p class="sub">${config.model.part ? `<span class="ucid-tag">${esc(config.model.part)}</span> · ` : ""}${qty} unit${qty > 1 ? "s" : ""}${spec.service_level ? ` · ${esc(spec.service_level)} ${spec.service_years || ""} years` : ""}${ucid ? ` · UCID <span class="ucid-tag">${esc(ucid)}</span>` : config.ready ? ` · ready to save (${spec.end_bom === false ? "no End BOM" : "with End BOM"})` : ""}</p>
     ${bomBox}
     ${config.issues.length ? `<div class="box issues"><b>Can't be saved yet</b><ul>${config.issues.map((i) => `<li>${esc(i)}</li>`).join("")}</ul></div>` : ""}
     ${config.missing.length ? `<div class="box notes"><b>Still needed:</b> ${config.missing.map((m) => esc(m.replace("_gb", "").replace("_", " "))).join(", ")}</div>` : ""}
@@ -179,7 +179,8 @@ async function send(text) {
       if (b && b.role === "Start") extra = { end_ucid: b.end_ucid, tiers: b.tiers };
     }
     renderConfig(data.config, data.ucid, extra);
-    setChips(data.confirming ? ["Yes, save it", "Change memory to 256 GB", "No end BOM", "Start over"] : saved ? ["Change memory to 512 GB", "Start over"] : ["Help"]);
+    const endOff = data.config && data.config.spec && data.config.spec.end_bom === false;
+    setChips(data.confirming ? ["Yes, save it", "Change memory to 256 GB", endOff ? "With end BOM" : "No end BOM", "Start over"] : saved ? ["Change memory to 512 GB", "Start over"] : ["Help"]);
     if (saved) loadSaved();
   } catch (e) {
     thinking.remove();

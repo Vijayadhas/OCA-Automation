@@ -20,6 +20,7 @@ WORD_NUMBERS = {
     "seven": 7, "eight": 8, "nine": 9, "ten": 10, "twelve": 12,
 }
 CONFIRM = re.compile(r"^\s*(yes|y|yeah|yep|sure|ok|okay|confirm(ed)?|save|go ahead|looks good|correct|create|proceed|done)\b", re.I)
+CHANGE_WORDS = re.compile(r"\b(but|no|not|without|change|instead|except|remove|add|end\s*-?bom)\b", re.I)
 RESET = re.compile(r"\b(start over|new config(uration)?|reset|cancel|clear)\b", re.I)
 HELP = re.compile(r"^\s*(help|\?|what can you do)\s*\??\s*$", re.I)
 OPEN = re.compile(r"\b(open|load|show|edit|change|modify|get)\b", re.I)
@@ -55,8 +56,9 @@ def parse(text: str, catalog: Catalog, awaiting: str | None = None, current_mode
         return {"intent": "help"}
     if RESET.search(raw):
         found["intent"] = "reset"
-    elif CONFIRM.match(raw) and len(raw) <= 40 and not re.search(r"\d", raw):
-        # "yes", "Yes, save it", "ok go ahead" -- but not "yes, with 256 GB", which is a change
+    elif CONFIRM.match(raw) and len(raw) <= 40 and not re.search(r"\d", raw) and not CHANGE_WORDS.search(raw):
+        # "yes", "Yes, save it", "ok go ahead" -- but not "yes, with 256 GB" or "yes, but no end BOM",
+        # which are changes
         return {"intent": "confirm"}
 
     model = catalog.find(raw)
