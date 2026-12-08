@@ -17,7 +17,9 @@ You need **Python 3.10 or newer** ([python.org](https://www.python.org/downloads
 | By hand | `python -m venv .venv`, activate it, `pip install -r requirements.txt`, then `python -m app` |
 
 The first start creates `.venv`, installs `openpyxl` and copies `.env.example` to `.env`. The browser
-opens **http://localhost:8080**. Stop with **Ctrl+C**.
+opens **http://localhost:8080**. Stop with **Ctrl+C**. If Windows blocks port 8080 (WinError 10013,
+common when Hyper-V, WSL or Docker reserve it), the app moves to 8765, 8888, 5080, 9090 or any free
+port and prints the address it uses; `POC_PORT` in `.env` sets the first choice.
 
 Behind a company proxy, set it before the first start so pip can download `openpyxl`:
 `set HTTPS_PROXY=http://proxy:port` (Windows) or `export HTTPS_PROXY=...`.

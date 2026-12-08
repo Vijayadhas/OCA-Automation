@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import os
 import re
 import threading
 import uuid
@@ -183,8 +184,26 @@ def make_handler(app: App):
     return Handler
 
 
-def create_server(settings: Settings) -> tuple[ThreadingHTTPServer, App]:
+# Tried in order after POC_PORT when Windows refuses it (WinError 10013: port reserved by
+# Hyper-V/WSL/Docker or blocked by security software) or another program uses it. 0 = any free port.
+FALLBACK_PORTS = (8765, 8888, 5080, 9090, 0)
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    # On Windows SO_REUSEADDR lets two programs share a port silently; only reuse elsewhere.
+    allow_reuse_address = os.name != "nt"
+
+
+def create_server(settings: Settings, fallback_ports: tuple[int, ...] = FALLBACK_PORTS) -> tuple[ThreadingHTTPServer, App]:
+    """The server on POC_PORT, or on the first fallback port Windows allows.
+    `server.server_address[1]` is the port actually used."""
     app = App(settings)
-    server = ThreadingHTTPServer((settings.host, settings.port), make_handler(app))
-    server.daemon_threads = True
-    return server, app
+    errors: list[str] = []
+    for port in dict.fromkeys((settings.port, *fallback_ports)):
+        try:
+            return Server((settings.host, port), make_handler(app)), app
+        except OSError as error:
+            errors.append(f"{port}: {error}")
+    app.store.close()
+    raise OSError("No port could be opened (" + "; ".join(errors) + ")")

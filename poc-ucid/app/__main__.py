@@ -14,11 +14,14 @@ def main() -> int:
     try:
         server, app = create_server(settings)
     except OSError as error:
-        print(f"[ERROR] Could not start on {settings.host}:{settings.port}: {error}")
-        print("        Another program may be using that port. Set POC_PORT in .env to another number.")
+        print(f"[ERROR] Could not start the web page: {error}")
+        print("        Set POC_PORT in .env to another number (for example 8765) and start again.")
         return 1
-    url = f"http://{'localhost' if settings.host in ('127.0.0.1', '0.0.0.0') else settings.host}:{settings.port}"
+    port = server.server_address[1]
+    url = f"http://{'localhost' if settings.host in ('127.0.0.1', '0.0.0.0') else settings.host}:{port}"
     print("UCID Configurator POC")
+    if port != settings.port:
+        print(f"  Note:     port {settings.port} is blocked on this computer, so port {port} is used.")
     print(f"  Open:     {url}")
     print(f"  AI:       {app.ai.describe()}")
     print(f"  Models:   {', '.join(app.catalog.names())}")
